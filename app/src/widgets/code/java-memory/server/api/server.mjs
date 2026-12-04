@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto'
 
 const env = process.env
 const PORT = Number(env.PORT ?? 8787)
+const HOST = env.HOST ?? '127.0.0.1' // only this machine; a proxy in front (Caddy) serves the public side
 // How each run is fenced in:
 //   'docker'  a throwaway container (needs Docker)
 //   'bwrap'   bubblewrap + a systemd user scope (no Docker, no sudo; see setup.sh)
@@ -241,4 +242,4 @@ if (RUNNER === 'bwrap' && (!JDK_HOME || !RUNNER_CLASSPATH)) {
   console.error('RUNNER=bwrap needs JDK_HOME and RUNNER_CLASSPATH (setup.sh sets both up).')
   process.exit(1)
 }
-server.listen(PORT, () => console.log(`java-trace API on :${PORT} (runner: ${RUNNER})`))
+server.listen(PORT, HOST, () => console.log(`java-trace API on ${HOST}:${PORT} (runner: ${RUNNER})`))

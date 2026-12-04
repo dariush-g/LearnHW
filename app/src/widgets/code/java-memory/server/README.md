@@ -132,6 +132,7 @@ Set these in the shell or in a `.env` file next to `docker-compose.yml`.
 | `RATE_PER_MIN` | `12` | Runs per IP per minute |
 | `MAX_CONCURRENT` | `3` | Runs at once; up to 12 more wait in a queue |
 | `PORT` | `8787` | Local port for the API |
+| `HOST` | `127.0.0.1` | Address to listen on; keep it local and let a proxy serve the public side |
 | `TRUST_PROXY` | `1` (Docker), `0` (setup.sh) | Trust `X-Forwarded-For` from a proxy in front |
 | `DOMAIN` | | Host name for the `https` profile |
 
