@@ -67,7 +67,7 @@ handle /java-trace* {
 }
 ```
 
-Then, in `java-trace.env`, run `systemctl --user restart java-trace`:
+Then set these in `java-trace.env` and run `systemctl --user restart java-trace`:
 
 ```sh
 TRUST_PROXY=1                        # Caddy sets X-Forwarded-For; rate limits use it
