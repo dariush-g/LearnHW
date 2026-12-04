@@ -7,7 +7,8 @@ and sends back the step-by-step memory trace the widget draws.
 
 ```
 api/       Node HTTP API (no dependencies). One request = one throwaway runner container.
-runner/    JDK 25 image: Sandbox (compile + find main) and Tracer (JDI).
+runner/    Sandbox (compile + find main) and Tracer (JDI), plus the JDK 25 Docker image.
+setup.sh   No-Docker, no-sudo install (bwrap + systemd user service). test.sh checks a running server.
            The widget's committed example traces use the same Tracer (../tracer/gen-traces.sh).
 ```
 
@@ -25,9 +26,39 @@ runner/    JDK 25 image: Sandbox (compile + find main) and Tracer (JDI).
 
 `GET /health` returns `ok`.
 
-## Run it on the class server
+## Run it without Docker or sudo
 
-Needs Linux with Docker and the compose plugin.
+This needs Linux with `bwrap` (bubblewrap), a systemd user session and Node 18 or later.
+Stock Ubuntu has all three.
+
+```sh
+cd app/src/widgets/code/java-memory/server
+./setup.sh     # downloads JDK 25 into .jdk/, builds the runner, starts the java-trace user service
+./test.sh      # health, a trace, compile errors, the sandbox, the time limit
+```
+
+Each run goes through `systemd-run --user --scope`, which caps memory at
+512 MB, CPU at one core and tasks at 256. Inside that, `bwrap` gives it no
+network, its own process namespace, a private `/tmp`, and read-only `/usr`,
+JDK and runner classes. Nothing else is visible: no `/home`, no `/etc`.
+`test.sh` checks this from the inside.
+
+- Settings: `java-trace.env` (made on the first setup), then `systemctl --user restart java-trace`
+- Logs: `journalctl --user -u java-trace -f`
+- Update: `git pull && ./setup.sh`
+- Stop: `systemctl --user disable --now java-trace`
+
+If `setup.sh` can't turn on *linger*, the service stops when you log out.
+An admin can fix that once with `sudo loginctl enable-linger <you>`.
+
+Without sudo you can't listen on port 443, so HTTPS has to come from in
+front: an existing web server on the machine (ask its admin to proxy a path
+to `127.0.0.1:8787` and set `TRUST_PROXY=1`), or a tunnel such as Cloudflare
+Tunnel, which runs as a normal user.
+
+## Run it with Docker
+
+For a server with Docker and the compose plugin.
 
 ```sh
 # only this folder is needed; a sparse clone skips the rest of the site
@@ -81,12 +112,14 @@ Set these in the shell or in a `.env` file next to `docker-compose.yml`.
 | `RATE_PER_MIN` | `12` | Runs per IP per minute |
 | `MAX_CONCURRENT` | `3` | Runs at once; up to 12 more wait in a queue |
 | `PORT` | `8787` | Local port for the API |
+| `TRUST_PROXY` | `1` (Docker), `0` (setup.sh) | Trust `X-Forwarded-For` from a proxy in front |
 | `DOMAIN` | | Host name for the `https` profile |
 
 ## Safety
 
 Anyone who can reach the API can run Java on this machine, so every run is
-fenced in:
+fenced in. Without Docker, bwrap and systemd do the same job (see above).
+With Docker:
 
 - A fresh container per run, removed afterwards. No network (`--network none`),
   read-only filesystem plus a 64 MB `/tmp`, nobody user, all capabilities

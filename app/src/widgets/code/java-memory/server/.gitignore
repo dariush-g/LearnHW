@@ -1,0 +1,4 @@
+# made by setup.sh on the server
+.jdk/
+.build/
+java-trace.env

@@ -19,9 +19,14 @@ import { randomUUID } from 'node:crypto'
 
 const env = process.env
 const PORT = Number(env.PORT ?? 8787)
-const RUNNER = env.RUNNER ?? 'docker' // 'docker', or 'local' to run java directly (development only: no sandbox)
+// How each run is fenced in:
+//   'docker'  a throwaway container (needs Docker)
+//   'bwrap'   bubblewrap + a systemd user scope (no Docker, no sudo; see setup.sh)
+//   'local'   plain java, NO sandbox (development on your own machine only)
+const RUNNER = env.RUNNER ?? 'docker'
 const RUNNER_IMAGE = env.RUNNER_IMAGE ?? 'java-trace-runner'
-const RUNNER_CLASSPATH = env.RUNNER_CLASSPATH ?? '' // for RUNNER=local: where Sandbox.class and friends are
+const RUNNER_CLASSPATH = env.RUNNER_CLASSPATH ?? '' // bwrap/local: folder with Sandbox.class and friends
+const JDK_HOME = env.JDK_HOME ?? '' // bwrap: the JDK 25 to run (setup.sh puts one in server/.jdk)
 const ALLOWED_ORIGINS = (env.ALLOWED_ORIGINS ?? '*').split(',').map(s => s.trim()).filter(Boolean)
 const TRUST_PROXY = env.TRUST_PROXY === '1'
 const RATE_PER_MIN = Number(env.RATE_PER_MIN ?? 12)
@@ -75,6 +80,25 @@ function release() {
 
 function runnerCommand(name) {
   if (RUNNER === 'local') return ['java', ['-cp', RUNNER_CLASSPATH, 'Sandbox']]
+  if (RUNNER === 'bwrap') {
+    // systemd caps memory, CPU and processes for the whole run (both JVMs);
+    // bwrap gives it no network, no view of /home, /etc or anything else
+    // but /usr, the JDK and the runner classes (all read-only), and a
+    // private /tmp. Its own PID namespace means killing it kills everything.
+    return ['systemd-run', [
+      '--user', '--scope', '--quiet', '--collect', `--unit=${name}`,
+      '-p', 'MemoryMax=512M', '-p', 'TasksMax=256', '-p', 'CPUQuota=100%',
+      'bwrap',
+      '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
+      '--ro-bind', '/usr', '/usr',
+      '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64', '--symlink', 'usr/bin', '/bin',
+      '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+      '--ro-bind', JDK_HOME, '/opt/jdk',
+      '--ro-bind', RUNNER_CLASSPATH, '/opt/trace/bin',
+      '--clearenv', '--setenv', 'HOME', '/tmp', '--setenv', 'PATH', '/opt/jdk/bin:/usr/bin', '--chdir', '/tmp',
+      '/opt/jdk/bin/java', '-Xmx256m', '-XX:-UsePerfData', '-cp', '/opt/trace/bin', 'Sandbox',
+    ]]
+  }
   return ['docker', [
     'run', '--rm', '-i', '--name', name,
     '--network', 'none',
@@ -102,6 +126,7 @@ function run(source) {
 
     const kill = () => {
       if (RUNNER === 'docker') spawn('docker', ['kill', name], { stdio: 'ignore' }).on('error', () => {})
+      if (RUNNER === 'bwrap') spawn('systemctl', ['--user', 'kill', '--signal=SIGKILL', `${name}.scope`], { stdio: 'ignore' }).on('error', () => {})
       child.kill('SIGKILL')
     }
     const timer = setTimeout(() => { timedOut = true; kill() }, RUN_TIMEOUT_MS)
@@ -212,4 +237,8 @@ const server = createServer(async (req, res) => {
 })
 
 server.requestTimeout = RUN_TIMEOUT_MS * 3
+if (RUNNER === 'bwrap' && (!JDK_HOME || !RUNNER_CLASSPATH)) {
+  console.error('RUNNER=bwrap needs JDK_HOME and RUNNER_CLASSPATH (setup.sh sets both up).')
+  process.exit(1)
+}
 server.listen(PORT, () => console.log(`java-trace API on :${PORT} (runner: ${RUNNER})`))
