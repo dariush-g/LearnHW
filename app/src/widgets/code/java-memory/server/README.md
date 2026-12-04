@@ -52,9 +52,29 @@ If `setup.sh` can't turn on *linger*, the service stops when you log out.
 An admin can fix that once with `sudo loginctl enable-linger <you>`.
 
 Without sudo you can't listen on port 443, so HTTPS has to come from in
-front: an existing web server on the machine (ask its admin to proxy a path
-to `127.0.0.1:8787` and set `TRUST_PROXY=1`), or a tunnel such as Cloudflare
+front: an existing web server on the machine, or a tunnel such as Cloudflare
 Tunnel, which runs as a normal user.
+
+### Behind an existing Caddy
+
+Add this inside the server's site block in the Caddyfile (usually
+`/etc/caddy/Caddyfile`), above any catch-all `handle`, then run
+`sudo systemctl reload caddy`:
+
+```caddy
+handle /java-trace* {
+	reverse_proxy 127.0.0.1:8787
+}
+```
+
+Then, in `java-trace.env`, run `systemctl --user restart java-trace`:
+
+```sh
+TRUST_PROXY=1                        # Caddy sets X-Forwarded-For; rate limits use it
+ALLOWED_ORIGINS=https://learn.hw.com # only the site may call the API from a browser
+```
+
+Check from anywhere: `./test.sh https://<server>/java-trace`.
 
 ## Run it with Docker
 
