@@ -54,6 +54,8 @@ export interface Trace {
   source: string
   stderr?: string
   uncaught?: string
+  /** Set when tracing stopped early: hit the step limit, or ran out of time. */
+  truncated?: 'steps' | 'time'
   steps: Step[]
 }
 
@@ -84,6 +86,61 @@ export function checkTrace(data: unknown): Trace {
     }
   }
   return t
+}
+
+/* ---------- running your own code ---------- */
+
+/**
+ * Where to send code to be traced (server/ in this widget).
+ * Set VITE_JAVA_TRACE_URL for a build; in development it defaults to a
+ * server on this machine. Null means running code is not available.
+ */
+export const TRACE_URL: string | null =
+  import.meta.env.VITE_JAVA_TRACE_URL || (import.meta.env.DEV ? 'http://localhost:8787/java-trace' : null)
+
+export interface CompileError { line: number; column: number; message: string }
+
+export type RunResult =
+  | { kind: 'trace'; trace: Trace }
+  | { kind: 'compile'; errors: CompileError[] }
+  | { kind: 'error'; message: string }
+
+/** Send a program to the trace server and sort out what came back. */
+export async function runCode(source: string, url: string, signal?: AbortSignal): Promise<RunResult> {
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source }),
+      signal,
+    })
+  } catch (e) {
+    if (signal?.aborted) throw e
+    return { kind: 'error', message: "Couldn't reach the code runner. Check your connection and try again." }
+  }
+  let body: unknown
+  try {
+    body = await res.json()
+  } catch {
+    return { kind: 'error', message: `The code runner sent a reply that isn't a trace (HTTP ${res.status}).` }
+  }
+  return readRunReply(body)
+}
+
+/** Turn the server's JSON into a RunResult. Exported for tests. */
+export function readRunReply(body: unknown): RunResult {
+  const b = body as { compileErrors?: CompileError[]; error?: string }
+  if (b && Array.isArray(b.compileErrors)) return { kind: 'compile', errors: b.compileErrors }
+  if (b && typeof b.error === 'string') return { kind: 'error', message: b.error }
+  if ((body as Trace)?.steps?.length === 0) {
+    return { kind: 'error', message: 'The program finished before any line of it could be traced.' }
+  }
+  try {
+    return { kind: 'trace', trace: checkTrace(body) }
+  } catch (e) {
+    return { kind: 'error', message: e instanceof Error ? e.message : String(e) }
+  }
 }
 
 /* ---------- values ---------- */

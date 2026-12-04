@@ -10,6 +10,7 @@ import {
   newObjects,
   objectLabels,
   previousLine,
+  readRunReply,
   slotValues,
   type Step,
   type Trace,
@@ -128,5 +129,18 @@ describe('changedSlots', () => {
       const before = slotValues(trace.steps[i - 1])
       for (const key of changedSlots(trace, i)) expect(before.has(key)).toBe(true)
     }
+  })
+})
+
+describe('readRunReply', () => {
+  it('sorts compile errors, errors and traces', () => {
+    expect(readRunReply({ compileErrors: [{ line: 2, column: 5, message: 'x' }] })).toEqual({
+      kind: 'compile',
+      errors: [{ line: 2, column: 5, message: 'x' }],
+    })
+    expect(readRunReply({ error: 'busy' })).toEqual({ kind: 'error', message: 'busy' })
+    expect(readRunReply(basics).kind).toBe('trace')
+    expect(readRunReply({ source: 'x', steps: [] }).kind).toBe('error')
+    expect(readRunReply(null).kind).toBe('error')
   })
 })

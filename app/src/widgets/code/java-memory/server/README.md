@@ -1,0 +1,117 @@
+# Java trace server
+
+Backend for the Java Memory widget (the folder above this one).
+When a student edits the code and presses **Run**, the page sends the program
+here. The server compiles it, runs it on a real JVM under the JDI tracer,
+and sends back the step-by-step memory trace the widget draws.
+
+```
+api/       Node HTTP API (no dependencies). One request = one throwaway runner container.
+runner/    JDK 25 image: Sandbox (compile + find main) and Tracer (JDI).
+           The widget's committed example traces use the same Tracer (../tracer/gen-traces.sh).
+```
+
+## API
+
+`POST /java-trace` with `{"source": "void main() { ... }"}`
+
+| Status | Body |
+|---|---|
+| 200 | the trace (`../traces/FORMAT.md`); `truncated: "steps" \| "time"` if it was cut short |
+| 422 | `{"compileErrors": [{"line", "column", "message"}]}` |
+| 400 | `{"error": "..."}`: bad request, no main method, took too long |
+| 429 | rate limit hit (per IP) |
+| 503 | all run slots and the queue are full |
+
+`GET /health` returns `ok`.
+
+## Run it on the class server
+
+Needs Linux with Docker and the compose plugin.
+
+```sh
+# only this folder is needed; a sparse clone skips the rest of the site
+git clone --filter=blob:none --sparse <this repo> classresources
+cd classresources && git sparse-checkout set app/src/widgets/code/java-memory/server
+cd app/src/widgets/code/java-memory/server
+docker compose up -d --build
+curl -s localhost:8787/health          # ok
+```
+
+That serves the API on `127.0.0.1:8787` only. The site is HTTPS, so browsers
+will only call the API over HTTPS too. Pick one:
+
+- **The server already has a web server with HTTPS** (nginx, Apache, Caddy):
+  proxy a path or subdomain to `http://127.0.0.1:8787`. Example for nginx:
+
+  ```nginx
+  location /java-trace {
+      proxy_pass http://127.0.0.1:8787;
+      proxy_set_header X-Forwarded-For $remote_addr;
+      proxy_read_timeout 60s;
+      client_max_body_size 64k;
+  }
+  ```
+
+- **Nothing on ports 80/443 yet:** let the bundled Caddy get a certificate.
+  Point a DNS name at the server, then:
+
+  ```sh
+  DOMAIN=trace.example.edu docker compose --profile https up -d --build
+  ```
+
+Then build the site with the URL in `app/.env`:
+
+```sh
+VITE_JAVA_TRACE_URL=https://trace.example.edu/java-trace
+```
+
+Without it, the deployed widget still steps through the examples. Its Run
+button stays off and says that running code isn't set up.
+
+To update: `git pull && docker compose up -d --build`.
+
+## Settings
+
+Set these in the shell or in a `.env` file next to `docker-compose.yml`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ALLOWED_ORIGINS` | `*` | Comma-separated site origins allowed to call the API, e.g. `https://classresources.example.edu` |
+| `RATE_PER_MIN` | `12` | Runs per IP per minute |
+| `MAX_CONCURRENT` | `3` | Runs at once; up to 12 more wait in a queue |
+| `PORT` | `8787` | Local port for the API |
+| `DOMAIN` | | Host name for the `https` profile |
+
+## Safety
+
+Anyone who can reach the API can run Java on this machine, so every run is
+fenced in:
+
+- A fresh container per run, removed afterwards. No network (`--network none`),
+  read-only filesystem plus a 64 MB `/tmp`, nobody user, all capabilities
+  dropped, `no-new-privileges`.
+- 512 MB memory, 1 CPU, 256 processes/threads. The traced program gets a 128 MB heap.
+- The traced program is stopped after 8 s or 2000 steps. The whole container
+  is killed after 25 s. Output is capped at 8 KB, and the reply at 40 MB.
+- Source is capped at 20,000 characters. There is a per-IP rate limit and a
+  global concurrency limit.
+
+The API container has the host's Docker socket mounted so it can start
+runners. Treat that container as having root on the host. It runs only
+`api/server.mjs`, which has no dependencies; keep it that way.
+
+Programs can't read input: `Scanner(System.in)` waits until the time limit.
+
+## Local development
+
+No Docker needed. The `local` runner runs Java directly **with no sandbox**,
+so use it only on your own machine:
+
+```sh
+cd app/src/widgets/code/java-memory/server
+javac -d /tmp/jt runner/*.java
+RUNNER=local RUNNER_CLASSPATH=/tmp/jt node api/server.mjs
+```
+
+`npm run dev` in `app/` talks to `http://localhost:8787/java-trace` by default.

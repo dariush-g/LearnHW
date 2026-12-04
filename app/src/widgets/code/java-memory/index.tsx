@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { WidgetShell } from '../../../components/widget'
 import { Stage } from './stage'
+import { CodeEditor, type CodeEditorHandle } from './editor'
 import {
   EXAMPLES,
+  TRACE_URL,
   caption,
   changedSlots,
   loadTrace,
   newObjects,
   objectLabels,
   previousLine,
+  runCode,
+  type CompileError,
   type ObjectId,
   type Trace,
 } from './model'
@@ -28,8 +32,12 @@ import './java-memory.css'
  * fills toward the next step, the timeline can be dragged, and the code
  * highlight slides from line to line.
  *
- * model.ts loads traces and works out labels and captions; stage.tsx is
- * the picture. The page chrome is shared with the explorer family (the
+ * The code is editable: Run sends it to the trace server (server/),
+ * which compiles and traces it on a real JVM the same way, and the
+ * picture switches to that trace. Reset brings the example back.
+ *
+ * model.ts loads and fetches traces and works out labels and captions;
+ * stage.tsx is the picture; editor.tsx is the code panel. The page chrome is shared with the explorer family (the
  * .fs-* rules in secondary.css); java-memory.css has the rest.
  * ============================================================ */
 
@@ -44,8 +52,18 @@ const SPEEDS: { id: Speed; label: string }[] = [
 
 export default function JavaMemoryExplorer() {
   const [example, setExample] = useState(EXAMPLES[0])
+  /** The example as recorded, so Reset needs no server. */
+  const [exampleTrace, setExampleTrace] = useState<Trace | null>(null)
+  /** The trace on screen: the example's, or the last successful run. */
   const [trace, setTrace] = useState<Trace | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [draft, setDraft] = useState('')
+  const [running, setRunning] = useState(false)
+  const [runError, setRunError] = useState<string | null>(null)
+  /** Compile errors, with the code they were for (marks hide once it is edited). */
+  const [compileErrors, setCompileErrors] = useState<{ source: string; errors: CompileError[] } | null>(null)
+  const editor = useRef<CodeEditorHandle>(null)
+  const pending = useRef<AbortController | null>(null)
   const [index, setIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState<Speed>('normal')
@@ -59,13 +77,81 @@ export default function JavaMemoryExplorer() {
 
   useEffect(() => {
     let live = true
+    pending.current?.abort()
     setTrace(null)
+    setExampleTrace(null)
     setError(null)
+    setRunError(null)
+    setCompileErrors(null)
+    setRunning(false)
     setIndex(0)
     setPlaying(false)
-    loadTrace(example).then(t => live && setTrace(t), e => live && setError(String(e.message ?? e)))
+    loadTrace(example).then(
+      t => {
+        if (!live) return
+        setExampleTrace(t)
+        setTrace(t)
+        setDraft(t.source)
+      },
+      e => live && setError(String(e.message ?? e)),
+    )
     return () => { live = false }
   }, [example])
+
+  useEffect(() => () => pending.current?.abort(), [])
+
+  /** The code was edited since the trace on screen was made. */
+  const stale = !!trace && draft !== trace.source
+  const edited = !!exampleTrace && draft !== exampleTrace.source
+
+  const run = async () => {
+    if (!TRACE_URL || running || !draft.trim()) return
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    const source = draft
+    setPlaying(false)
+    setRunning(true)
+    setRunError(null)
+    setCompileErrors(null)
+    try {
+      const result = await runCode(source, TRACE_URL, controller.signal)
+      if (controller.signal.aborted) return
+      if (result.kind === 'trace') {
+        setTrace(result.trace)
+        setIndex(0)
+        setHovered(null)
+      } else if (result.kind === 'compile') {
+        setCompileErrors({ source, errors: result.errors })
+      } else {
+        setRunError(result.message)
+      }
+    } catch {
+      // aborted: a newer run or a different example took over
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null
+        setRunning(false)
+      }
+    }
+  }
+
+  const reset = () => {
+    if (!exampleTrace) return
+    pending.current?.abort()
+    setRunning(false)
+    setDraft(exampleTrace.source)
+    setTrace(exampleTrace)
+    setIndex(0)
+    setPlaying(false)
+    setRunError(null)
+    setCompileErrors(null)
+  }
+
+  const errorLines = useMemo(
+    () => new Set(compileErrors && compileErrors.source === draft ? compileErrors.errors.map(e => e.line) : []),
+    [compileErrors, draft],
+  )
 
   const last = trace ? trace.steps.length - 1 : 0
   const labels = useMemo(() => (trace ? objectLabels(trace) : new Map<ObjectId, string>()), [trace])
@@ -74,7 +160,9 @@ export default function JavaMemoryExplorer() {
   const step = trace?.steps[index]
   const ran = trace ? previousLine(trace, index) : null
 
+  const canStep = !!trace && !stale
   const stepTo = (i: number) => {
+    if (!canStep) return
     setPlaying(false)
     setIndex(Math.max(0, Math.min(last, i)))
   }
@@ -82,7 +170,7 @@ export default function JavaMemoryExplorer() {
   // Play moves straight away rather than after a full beat, so the press
   // feels answered; from the end it starts over.
   const togglePlay = () => {
-    if (!trace) return
+    if (!canStep) return
     if (playing) { setPlaying(false); return }
     setIndex(i => (i >= last ? 0 : i + 1))
     setPlaying(true)
@@ -90,10 +178,10 @@ export default function JavaMemoryExplorer() {
 
   useEffect(() => {
     if (!playing) return
-    if (index >= last) { setPlaying(false); return }
+    if (index >= last || stale) { setPlaying(false); return }
     const timer = setTimeout(() => setIndex(i => i + 1), STEP_MS[speed])
     return () => clearTimeout(timer)
-  }, [playing, index, last, speed])
+  }, [playing, index, last, speed, stale])
 
   // Arrows step, Space plays and pauses, Home and End jump, unless the
   // reader is typing or using a control (which handles its own keys).
@@ -115,13 +203,12 @@ export default function JavaMemoryExplorer() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  const lines = trace?.source.replace(/\n$/, '').split('\n') ?? []
-  const lineClass = (n: number) => {
-    if (step?.line === n) return 'jm-line jm-line--here'
-    if (ran === n) return 'jm-line jm-line--ran'
-    return 'jm-line'
-  }
-  const marker = step ? (step.event === 'line' ? 'next' : step.event) : null
+  const marker = step && !stale ? { line: step.line, kind: step.event === 'line' ? 'next' as const : step.event } : null
+  const stopped = trace?.truncated === 'steps'
+    ? `Stopped after ${trace.steps.length} steps; only the start is shown.`
+    : trace?.truncated === 'time'
+      ? 'Stopped: the program ran too long (is it waiting for input, sleeping, or stuck in a loop?).'
+      : null
 
   return (
     <main className="page fs-page jm-page">
@@ -132,7 +219,7 @@ export default function JavaMemoryExplorer() {
           <h1 className="h2 fs-hero__title">Java Memory: Stack and Heap</h1>
           <p className="lead fs-hero__lead">
             Step through a real Java program one line at a time. Variables land on the stack; objects land on the heap,
-            and the stack holds arrows to them.
+            and the stack holds arrows to them. Edit the code and press Run to trace your own.
           </p>
         </section>
 
@@ -142,7 +229,7 @@ export default function JavaMemoryExplorer() {
             <section className="fs-term jm-term" aria-label="Program">
               <div className="fs-term__bar">
                 <span className="fs-term__dots" aria-hidden="true"><i /><i /><i /></span>
-                <span className="fs-term__title">{example}.java</span>
+                <span className="fs-term__title">{edited ? 'Your code' : `${example}.java`}</span>
                 {EXAMPLES.length > 1 && (
                   <select className="jm-pick" value={example} onChange={e => setExample(e.target.value)} aria-label="Example">
                     {EXAMPLES.map(name => <option key={name} value={name}>{name}</option>)}
@@ -150,34 +237,72 @@ export default function JavaMemoryExplorer() {
                 )}
               </div>
 
-              <pre className="jm-code" aria-label="Source code">
-                {marker && (
-                  <div
-                    className={`jm-marker jm-marker--${marker}`}
-                    style={{ '--jm-at': step!.line - 1 } as CSSProperties}
-                    aria-hidden="true"
-                  />
+              <CodeEditor
+                ref={editor}
+                value={draft}
+                onChange={setDraft}
+                onRun={run}
+                readOnly={!exampleTrace}
+                marker={marker}
+                ranLine={stale ? null : ran}
+                errorLines={errorLines}
+              />
+
+              <div className="jm-runbar">
+                <button
+                  type="button"
+                  className="btn btn--sm jm-run"
+                  onClick={run}
+                  disabled={!TRACE_URL || running || !exampleTrace || !draft.trim()}
+                  aria-keyshortcuts="Control+Enter Meta+Enter"
+                >
+                  {running ? 'Running…' : 'Run'}
+                </button>
+                {edited && (
+                  <button type="button" className="btn btn--sm jm-reset" onClick={reset}>Reset</button>
                 )}
-                {lines.map((text, i) => (
-                  <div key={i} className={lineClass(i + 1)}>
-                    <span className="jm-line__no">{i + 1}</span>
-                    <span className="jm-line__text">{text || ' '}</span>
-                  </div>
-                ))}
-              </pre>
+                <span className="jm-runbar__note" role="status">
+                  {!TRACE_URL
+                    ? 'Running your own code is not set up on this site yet.'
+                    : running
+                      ? 'Compiling and tracing on a real JVM…'
+                      : stale && !compileErrors && !runError
+                        ? 'Edited. Run to see its memory (Ctrl/⌘ + Enter).'
+                        : 'Edit the code, then Run.'}
+                </span>
+              </div>
+
+              {compileErrors && (
+                <div className="jm-diags" role="alert">
+                  <div className="jm-diags__title">Didn't compile</div>
+                  <ul>
+                    {compileErrors.errors.map((e, i) => (
+                      <li key={i}>
+                        <button type="button" className="jm-diag" onClick={() => editor.current?.goToLine(e.line, e.column)}>
+                          {e.line > 0 && <span className="jm-diag__line">Line {e.line}</span>}
+                          <span className="jm-diag__msg">{e.message}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {runError && <div className="jm-diags jm-diags--plain" role="alert">{runError}</div>}
 
               <div className="jm-out">
                 <div className="jm-out__title">Output</div>
                 <pre className="jm-out__text">
                   {step?.stdout || <span className="jm-out__empty">Nothing printed yet.</span>}
                   {trace?.stderr && index === last && <span className="jm-out__err">{trace.stderr}</span>}
+                  {stopped && index === last && <span className="jm-out__err">{stopped}</span>}
                 </pre>
               </div>
             </section>
           }
         >
           <div className="fs-main">
-            <figure className="fs-stage jm-figure">
+            <figure className={`fs-stage jm-figure${stale ? ' jm-figure--stale' : ''}`}>
+              {stale && <div className="jm-stale">The code changed. Run it to see this program's memory.</div>}
               {error && <p className="jm-error">Couldn't load this example: {error}</p>}
               {step && (
                 <Stage
@@ -211,7 +336,7 @@ export default function JavaMemoryExplorer() {
                   min={0}
                   max={last}
                   value={index}
-                  disabled={!trace || last === 0}
+                  disabled={!canStep || last === 0}
                   onChange={e => stepTo(Number(e.target.value))}
                   aria-label="Step"
                   aria-valuetext={trace ? `Step ${index + 1} of ${last + 1}` : 'Loading'}
@@ -226,11 +351,11 @@ export default function JavaMemoryExplorer() {
                   />
                 )}
               </div>
-              <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(0)} disabled={!trace || index === 0}>Start</button>
-              <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(index - 1)} disabled={!trace || index === 0}>Back</button>
+              <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(0)} disabled={!canStep || index === 0}>Start</button>
+              <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(index - 1)} disabled={!canStep || index === 0}>Back</button>
               <span className="fs-steps__count">{trace ? `Step ${index + 1} of ${last + 1}` : 'Loading'}</span>
-              <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(index + 1)} disabled={!trace || index === last}>Next</button>
-              <button type="button" className="btn btn--sm" onClick={togglePlay} disabled={!trace} aria-keyshortcuts="Space">{playing ? 'Pause' : 'Play'}</button>
+              <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(index + 1)} disabled={!canStep || index === last}>Next</button>
+              <button type="button" className="btn btn--sm" onClick={togglePlay} disabled={!canStep} aria-keyshortcuts="Space">{playing ? 'Pause' : 'Play'}</button>
               <span className="fs-steps__spacer" />
               <span className="fs-steps__label" id="jm-speed-label">Speed</span>
               <div className="segment-group" role="group" aria-labelledby="jm-speed-label">

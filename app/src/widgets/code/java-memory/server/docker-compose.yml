@@ -1,0 +1,45 @@
+# Java trace server for the Java Memory widget. See README.md.
+#
+#   docker compose up -d --build                       # API on 127.0.0.1:8787, behind your own HTTPS proxy
+#   DOMAIN=trace.example.edu docker compose --profile https up -d --build   # or let Caddy do HTTPS
+
+services:
+  # Only here so `up --build` builds the runner image; it exits at once.
+  # The API starts a fresh container from this image for every run.
+  runner:
+    build: ./runner
+    image: java-trace-runner
+    entrypoint: ["true"]
+    network_mode: none
+    restart: "no"
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    depends_on: [runner]
+    # The API starts runner containers through the host's Docker.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      RUNNER_IMAGE: java-trace-runner
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-*}
+      TRUST_PROXY: "1"
+      RATE_PER_MIN: ${RATE_PER_MIN:-12}
+      MAX_CONCURRENT: ${MAX_CONCURRENT:-3}
+    ports:
+      - "127.0.0.1:${PORT:-8787}:8787"
+
+  caddy:
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN to this server's host name}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  caddy-data:

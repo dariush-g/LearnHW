@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate ../traces/*.json from examples/*.java with the JDI tracer.
+# The tracer itself lives in ../server/runner/,
+# shared with the server that traces code students type in.
 # Only needed when an example changes; the site build never runs this.
 # Requires JDK 25+ (examples use compact source files with `void main()`).
 #
@@ -8,10 +10,11 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 traces="$here/../traces"
+runner="$here/../server/runner"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 
-javac -d "$build/bin" "$here"/Tracer.java "$here"/JvmTraceRunner.java
+javac -d "$build/bin" "$runner"/Tracer.java "$runner"/JvmTraceRunner.java
 
 if [ $# -eq 0 ]; then set -- "$here"/examples/*.java; fi
 

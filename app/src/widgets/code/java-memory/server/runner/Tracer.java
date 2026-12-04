@@ -15,7 +15,7 @@ import java.util.*;
 /**
  * Records a step-by-step memory trace of a Java program using JDI.
  *
- * Usage: Tracer <MainClass> <classpath> <source.java> <out.json>
+ * Usage: Tracer <MainClass> <classpath> <source.java> <out.json|->
  *
  * The classpath must contain both the compiled example (built with -g) and
  * JvmTraceRunner. At every executed source line in user code the tracer
@@ -29,21 +29,35 @@ public class Tracer {
     static final int MAX_STEPS = 2000;
     static final int MAX_OBJECTS = 300;
     static final int MAX_ELEMENTS = 100;
+    /** Printed output kept per trace; past this the rest is dropped (stdout repeats in every step). */
+    static final int MAX_OUTPUT = 8_000;
 
     public static void main(String[] args) throws Exception {
         if (args.length != 4) {
-            System.err.println("usage: Tracer <MainClass> <classpath> <source.java> <out.json>");
+            System.err.println("usage: Tracer <MainClass> <classpath> <source.java> <out.json|->");
             System.exit(2);
         }
-        String mainClass = args[0];
-        String source = Files.readString(Path.of(args[2]));
-        if (source.contains("void main(") && !source.matches("(?s).*\\bclass\\s+" + mainClass + "\\b.*")) {
-            implicitClass = mainClass;
-        }
+        String json = trace(args[0], args[1], Files.readString(Path.of(args[2])), 0, "");
+        if (args[3].equals("-")) System.out.print(json);
+        else Files.writeString(Path.of(args[3]), json);
+    }
+
+    /**
+     * Trace one compiled program and return the trace JSON.
+     *
+     * @param timeLimitMs stop the program after this long (0: no limit); the steps so far are kept
+     * @param jvmOptions  extra options for the traced JVM, such as -Xmx128m
+     */
+    static String trace(String mainClass, String classpath, String source, long timeLimitMs, String jvmOptions) throws Exception {
+        implicitClass = source.contains("void main(") && !source.matches("(?s).*\\bclass\\s+" + mainClass + "\\b.*")
+                ? mainClass
+                : "";
         Tracer t = new Tracer(mainClass);
-        t.run(args[1]);
-        Files.writeString(Path.of(args[3]), t.toJson(source));
-        System.err.println("traced " + mainClass + ": " + t.steps.size() + " steps");
+        t.timeLimitMs = timeLimitMs;
+        t.jvmOptions = jvmOptions;
+        t.run(classpath);
+        System.err.println("traced " + mainClass + ": " + t.steps.size() + " steps" + (t.truncated != null ? " (stopped: " + t.truncated + ")" : ""));
+        return t.toJson(source);
     }
 
     // ---------------------------------------------------------------- state
@@ -56,6 +70,10 @@ public class Tracer {
     StepRequest stepRequest;
     MethodExitRequest exitRequest;
     String uncaught;
+    /** Why tracing stopped early: "steps" (step limit) or "time" (time limit). Null if the program finished. */
+    volatile String truncated;
+    long timeLimitMs;
+    String jvmOptions = "";
 
     Tracer(String mainClass) {
         this.mainClass = mainClass;
@@ -79,9 +97,21 @@ public class Tracer {
         LaunchingConnector conn = Bootstrap.virtualMachineManager().defaultConnector();
         Map<String, Connector.Argument> a = conn.defaultArguments();
         a.get("main").setValue("JvmTraceRunner " + mainClass);
-        a.get("options").setValue("-cp " + classpath);
+        a.get("options").setValue((jvmOptions.isBlank() ? "" : jvmOptions + " ") + "-cp " + classpath);
         VirtualMachine vm = conn.launch(a);
         process = vm.process();
+
+        // A program that never reaches a new line (a long sleep, waiting for
+        // input, a loop inside the JDK) sends no events; stop it on a clock.
+        Timer watchdog = new Timer("trace-watchdog", true);
+        if (timeLimitMs > 0) {
+            watchdog.schedule(new TimerTask() {
+                @Override public void run() {
+                    truncated = "time";
+                    try { vm.exit(1); } catch (Exception ignored) { process.destroyForcibly(); }
+                }
+            }, timeLimitMs);
+        }
 
         EventRequestManager erm = vm.eventRequestManager();
 
@@ -117,7 +147,7 @@ public class Tracer {
                         }
                     }
                     if (steps.size() >= MAX_STEPS) {
-                        System.err.println("step limit reached, stopping");
+                        truncated = "steps";
                         vm.exit(1);
                         break loop;
                     }
@@ -127,6 +157,7 @@ public class Tracer {
         } catch (VMDisconnectedException ignored) {
             // target finished
         }
+        watchdog.cancel();
         process.waitFor();
         drain();
         if (!steps.isEmpty()) {
@@ -183,11 +214,13 @@ public class Tracer {
         }
     }
 
+    /** Read what is waiting without blocking. Past MAX_OUTPUT it is read and dropped, so the program never stalls on a full pipe. */
     static void drain(InputStream in, ByteArrayOutputStream out) throws IOException {
         byte[] buf = new byte[4096];
         int n;
         while (in.available() > 0 && (n = in.read(buf, 0, Math.min(buf.length, in.available()))) > 0) {
-            out.write(buf, 0, n);
+            int room = MAX_OUTPUT - out.size();
+            if (room > 0) out.write(buf, 0, Math.min(n, room));
         }
     }
 
@@ -663,6 +696,7 @@ public class Tracer {
         String err = stderr.toString(StandardCharsets.UTF_8);
         if (!err.isEmpty()) sb.append(",\n  \"stderr\": ").append(str(err));
         if (uncaught != null) sb.append(",\n  \"uncaught\": ").append(str(uncaught));
+        if (truncated != null) sb.append(",\n  \"truncated\": ").append(str(truncated));
         sb.append(",\n  \"steps\": [");
         for (int i = 0; i < steps.size(); i++) {
             Step s = steps.get(i);
