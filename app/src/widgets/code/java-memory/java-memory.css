@@ -10,6 +10,7 @@
   --jm-err: rgba(248, 81, 73, .25);
   --jm-prim: #7ee787;
   --jm-str: #ffa657;
+  --jm-ease: cubic-bezier(.2, .7, .3, 1);
 }
 
 /* ---------- program panel (right) ---------- */
@@ -21,19 +22,32 @@
 }
 
 .jm-code {
-  margin: 0; padding: .6rem 0; overflow-x: auto; font-family: var(--fs-mono);
+  --jm-row: calc(.85rem * 1.6);
+  position: relative; margin: 0; padding: .6rem 0; overflow-x: auto; font-family: var(--fs-mono);
   font-size: .85rem; line-height: 1.6; color: var(--fs-ink); background: transparent;
 }
-.jm-line { display: flex; padding-right: .8rem; border-left: 3px solid transparent; }
+.jm-line {
+  position: relative; display: flex; padding-right: .8rem; border-left: 3px solid transparent;
+  transition: background-color .3s ease;
+}
+.jm-line--here .jm-line__no { color: var(--fs-ink); }
+
+/* The current-line highlight is one bar that slides from line to line. */
+.jm-marker {
+  position: absolute; left: 0; right: 0; top: .6rem; height: var(--jm-row);
+  border-left: 3px solid var(--fs-base); background: var(--jm-next);
+  transform: translateY(calc(var(--jm-at, 0) * var(--jm-row)));
+  transition: transform .28s var(--jm-ease), background-color .2s, border-color .2s;
+  pointer-events: none;
+}
+.jm-marker--return { background: var(--jm-ret); border-left-color: var(--fs-here); }
+.jm-marker--exception { background: var(--jm-err); border-left-color: var(--fs-error); }
 .jm-line__no {
   flex: none; width: 2.6rem; padding-right: .8rem; text-align: right;
   color: var(--fs-muted); user-select: none;
 }
 .jm-line__text { white-space: pre; }
-.jm-line--next { background: var(--jm-next); border-left-color: var(--fs-base); }
 .jm-line--ran { background: var(--jm-ran); }
-.jm-line--return { background: var(--jm-ret); border-left-color: var(--fs-here); }
-.jm-line--exception { background: var(--jm-err); border-left-color: var(--fs-error); }
 
 .jm-out { border-top: 1px solid var(--fs-line); padding: .5rem .8rem .8rem; }
 .jm-out__title {
@@ -91,6 +105,9 @@
   transition: background .12s, color .12s;
 }
 .jm-ref--hot { background: var(--fs-base); color: #fff; }
+
+/* a value the last line changed: a short glow, replayed each step */
+.jm-val--changed { display: inline-block; border-radius: 4px; animation: jm-changed 1s ease-out 1; }
 .jm-empty { padding: .2rem .15rem; color: var(--fs-muted); font-style: italic; }
 .jm-badge {
   margin-left: .5rem; padding: 0 .4rem; border-radius: 999px; font-size: .66rem;
@@ -116,11 +133,34 @@
 .jm-swatch--next { background: rgba(56, 139, 253, .55); }
 .jm-swatch--ran { background: rgba(63, 185, 80, .45); }
 .jm-swatch--new { border: 2px solid var(--fs-file); }
+.jm-swatch--changed { background: rgba(227, 179, 65, .55); }
 .jm-swatch--ref { background: rgba(56, 139, 253, .14); border: 1px solid var(--fs-base); }
 
+/* ---------- step controls ---------- */
+.jm-scrub { position: relative; flex: 1 0 100%; }
+.jm-scrub__range {
+  display: block; margin: .3rem 0 .4rem;
+  background: linear-gradient(to right, var(--hw-red) var(--jm-pct, 0%), var(--hw-secondary-khaki-50) var(--jm-pct, 0%));
+}
+.jm-scrub__range:disabled { cursor: default; opacity: .5; }
+/* fills during play to show when the next step lands */
+.jm-scrub__beat {
+  position: absolute; left: 0; right: 0; bottom: -.05rem; height: 2px; border-radius: 999px;
+  background: var(--hw-gold); transform-origin: left; transform: scaleX(0);
+  animation: jm-beat var(--jm-beat, 900ms) linear 1 forwards;
+}
+
 @keyframes jm-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@keyframes jm-changed {
+  0%, 25% { background: rgba(227, 179, 65, .55); box-shadow: 0 0 0 3px rgba(227, 179, 65, .55); }
+  100% { background: transparent; box-shadow: 0 0 0 3px transparent; }
+}
+@keyframes jm-beat { to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) {
   .jm-slot, .jm-obj { animation: none; }
+  .jm-val--changed { animation-duration: .01ms; background: rgba(227, 179, 65, .3); }
+  .jm-marker, .jm-line { transition: none; }
+  .jm-scrub__beat { display: none; }
 }
 
 @media (max-width: 900px) {

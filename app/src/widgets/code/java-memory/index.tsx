@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { WidgetShell } from '../../../components/widget'
 import { Stage } from './stage'
 import {
   EXAMPLES,
   caption,
+  changedSlots,
   loadTrace,
   newObjects,
   objectLabels,
@@ -22,6 +23,10 @@ import './java-memory.css'
  * The steps were recorded from a real JVM (tracer/), so what is shown is
  * what Java actually did, simplified to the big picture: an ArrayList
  * holds references to its elements, without its hidden array.
+ *
+ * Playback is meant to feel continuous: Play moves at once, a thin bar
+ * fills toward the next step, the timeline can be dragged, and the code
+ * highlight slides from line to line.
  *
  * model.ts loads traces and works out labels and captions; stage.tsx is
  * the picture. The page chrome is shared with the explorer family (the
@@ -65,6 +70,7 @@ export default function JavaMemoryExplorer() {
   const last = trace ? trace.steps.length - 1 : 0
   const labels = useMemo(() => (trace ? objectLabels(trace) : new Map<ObjectId, string>()), [trace])
   const fresh = useMemo(() => (trace ? newObjects(trace, index) : new Set<ObjectId>()), [trace, index])
+  const changed = useMemo(() => (trace ? changedSlots(trace, index) : new Set<string>()), [trace, index])
   const step = trace?.steps[index]
   const ran = trace ? previousLine(trace, index) : null
 
@@ -73,9 +79,13 @@ export default function JavaMemoryExplorer() {
     setIndex(Math.max(0, Math.min(last, i)))
   }
 
+  // Play moves straight away rather than after a full beat, so the press
+  // feels answered; from the end it starts over.
   const togglePlay = () => {
-    if (!playing && index >= last) setIndex(0)
-    setPlaying(p => !p)
+    if (!trace) return
+    if (playing) { setPlaying(false); return }
+    setIndex(i => (i >= last ? 0 : i + 1))
+    setPlaying(true)
   }
 
   useEffect(() => {
@@ -85,13 +95,21 @@ export default function JavaMemoryExplorer() {
     return () => clearTimeout(timer)
   }, [playing, index, last, speed])
 
-  // Arrow keys step, unless the reader is typing or using a control.
+  // Arrows step, Space plays and pauses, Home and End jump, unless the
+  // reader is typing or using a control (which handles its own keys).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
+      if (e.metaKey || e.ctrlKey || e.altKey) return
       if (el.closest('input, select, textarea, button, [role="slider"]')) return
-      if (e.key === 'ArrowRight') { e.preventDefault(); stepTo(index + 1) }
-      if (e.key === 'ArrowLeft') { e.preventDefault(); stepTo(index - 1) }
+      const act: Record<string, () => void> = {
+        ArrowRight: () => stepTo(index + 1),
+        ArrowLeft: () => stepTo(index - 1),
+        Home: () => stepTo(0),
+        End: () => stepTo(last),
+        ' ': togglePlay,
+      }
+      if (act[e.key]) { e.preventDefault(); act[e.key]() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -99,11 +117,11 @@ export default function JavaMemoryExplorer() {
 
   const lines = trace?.source.replace(/\n$/, '').split('\n') ?? []
   const lineClass = (n: number) => {
-    if (!step) return 'jm-line'
-    if (step.line === n) return `jm-line jm-line--${step.event === 'line' ? 'next' : step.event}`
+    if (step?.line === n) return 'jm-line jm-line--here'
     if (ran === n) return 'jm-line jm-line--ran'
     return 'jm-line'
   }
+  const marker = step ? (step.event === 'line' ? 'next' : step.event) : null
 
   return (
     <main className="page fs-page jm-page">
@@ -133,6 +151,13 @@ export default function JavaMemoryExplorer() {
               </div>
 
               <pre className="jm-code" aria-label="Source code">
+                {marker && (
+                  <div
+                    className={`jm-marker jm-marker--${marker}`}
+                    style={{ '--jm-at': step!.line - 1 } as CSSProperties}
+                    aria-hidden="true"
+                  />
+                )}
                 {lines.map((text, i) => (
                   <div key={i} className={lineClass(i + 1)}>
                     <span className="jm-line__no">{i + 1}</span>
@@ -154,7 +179,17 @@ export default function JavaMemoryExplorer() {
           <div className="fs-main">
             <figure className="fs-stage jm-figure">
               {error && <p className="jm-error">Couldn't load this example: {error}</p>}
-              {step && <Stage step={step} labels={labels} fresh={fresh} hovered={hovered} onHover={setHovered} />}
+              {step && (
+                <Stage
+                  step={step}
+                  stepIndex={index}
+                  labels={labels}
+                  fresh={fresh}
+                  changed={changed}
+                  hovered={hovered}
+                  onHover={setHovered}
+                />
+              )}
               {!step && !error && <p className="jm-loading">Loading…</p>}
               <figcaption className="fs-caption" aria-live="polite">
                 <p className="fs-caption__say">{step ? caption(step, labels) : ' '}</p>
@@ -163,16 +198,39 @@ export default function JavaMemoryExplorer() {
                 <li><span className="jm-swatch jm-swatch--next" aria-hidden="true" />Line that runs next</li>
                 <li><span className="jm-swatch jm-swatch--ran" aria-hidden="true" />Line that just ran</li>
                 <li><span className="jm-swatch jm-swatch--new" aria-hidden="true" />New on the heap</li>
+                <li><span className="jm-swatch jm-swatch--changed" aria-hidden="true" />Value just changed</li>
                 <li><span className="jm-swatch jm-swatch--ref" aria-hidden="true" />Point at an arrow to find its object</li>
               </ul>
             </figure>
 
-            <div className="panel fs-steps">
+            <div className="panel fs-steps jm-steps">
+              <div className="jm-scrub">
+                <input
+                  type="range"
+                  className="range jm-scrub__range"
+                  min={0}
+                  max={last}
+                  value={index}
+                  disabled={!trace || last === 0}
+                  onChange={e => stepTo(Number(e.target.value))}
+                  aria-label="Step"
+                  aria-valuetext={trace ? `Step ${index + 1} of ${last + 1}` : 'Loading'}
+                  style={{ '--jm-pct': `${last ? (index / last) * 100 : 0}%` } as CSSProperties}
+                />
+                {playing && index < last && (
+                  <span
+                    key={`${index}-${speed}`}
+                    className="jm-scrub__beat"
+                    style={{ '--jm-beat': `${STEP_MS[speed]}ms` } as CSSProperties}
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
               <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(0)} disabled={!trace || index === 0}>Start</button>
               <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(index - 1)} disabled={!trace || index === 0}>Back</button>
               <span className="fs-steps__count">{trace ? `Step ${index + 1} of ${last + 1}` : 'Loading'}</span>
               <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(index + 1)} disabled={!trace || index === last}>Next</button>
-              <button type="button" className="btn btn--sm" onClick={togglePlay} disabled={!trace}>{playing ? 'Pause' : 'Play'}</button>
+              <button type="button" className="btn btn--sm" onClick={togglePlay} disabled={!trace} aria-keyshortcuts="Space">{playing ? 'Pause' : 'Play'}</button>
               <span className="fs-steps__spacer" />
               <span className="fs-steps__label" id="jm-speed-label">Speed</span>
               <div className="segment-group" role="group" aria-labelledby="jm-speed-label">

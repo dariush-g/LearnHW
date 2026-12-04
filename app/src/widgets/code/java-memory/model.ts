@@ -124,6 +124,54 @@ export function previousLine(trace: Trace, index: number): number | null {
   return index > 0 ? trace.steps[index - 1].line : null
 }
 
+/**
+ * Every slot's shown value at a step, keyed by where it lives: `f0.x` is
+ * local x in the bottom frame, `o320.name` a field, `o320[1]` an element,
+ * `o320{0}` a map entry, `o320` a string or boxed value. Comparing two
+ * steps' maps says which slots a line changed.
+ */
+export function slotValues(step: Step): Map<string, string> {
+  const out = new Map<string, string>()
+  const put = (key: string, v: Value | Local | Field) => out.set(key, isRef(v) ? `@${v.ref}` : (v.value ?? ''))
+  step.frames.forEach((frame, i) => {
+    if (frame.this !== undefined) out.set(`f${i}.this`, `@${frame.this}`)
+    for (const local of frame.locals) put(`f${i}.${local.name}`, local)
+  })
+  for (const [id, obj] of heapEntries(step)) {
+    switch (obj.kind) {
+      case 'string':
+      case 'boxed':
+        out.set(`o${id}`, obj.value)
+        break
+      case 'array':
+      case 'list':
+      case 'set':
+        obj.elements.forEach((e, i) => put(`o${id}[${i}]`, e))
+        break
+      case 'map':
+        obj.entries.forEach((e, i) => out.set(`o${id}{${i}}`, `${slotText(e.key)}=${slotText(e.value)}`))
+        break
+      case 'object':
+        for (const f of obj.fields) put(`o${id}.${f.name}`, f)
+        break
+    }
+  }
+  return out
+}
+
+const slotText = (v: Value) => (isRef(v) ? `@${v.ref}` : v.value)
+
+/** Slots that exist both at `index` and one step before, with a different value. */
+export function changedSlots(trace: Trace, index: number): Set<string> {
+  if (index <= 0) return new Set()
+  const before = slotValues(trace.steps[index - 1])
+  const changed = new Set<string>()
+  for (const [key, value] of slotValues(trace.steps[index])) {
+    if (before.has(key) && before.get(key) !== value) changed.add(key)
+  }
+  return changed
+}
+
 /* ---------- captions ---------- */
 
 export function describeValue(v: Value | undefined, labels: Map<ObjectId, string>): string {

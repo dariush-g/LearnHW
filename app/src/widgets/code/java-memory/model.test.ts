@@ -3,12 +3,16 @@ import basics from './traces/Basics.json'
 import {
   EXAMPLES,
   caption,
+  changedSlots,
   checkTrace,
   heapEntries,
   loadTrace,
   newObjects,
   objectLabels,
   previousLine,
+  slotValues,
+  type Step,
+  type Trace,
 } from './model'
 
 const trace = checkTrace(basics)
@@ -99,3 +103,30 @@ describe('captions', () => {
   })
 })
 
+
+describe('changedSlots', () => {
+  const step = (x: string, el: string): Step => ({
+    event: 'line',
+    line: 1,
+    stdout: '',
+    frames: [{ method: 'main', class: 'T', line: 1, locals: [{ name: 'x', type: 'int', value: x }, { name: 'a', type: 'int[]', ref: 7 }] }],
+    heap: { 7: { type: 'int[]', kind: 'array', length: 1, elements: [{ value: el }] } },
+  })
+  const t: Trace = { example: 'T', source: '', steps: [step('1', '0'), step('2', '0'), step('2', '5')] }
+
+  it('finds a local and an element that a line changed', () => {
+    expect(changedSlots(t, 1)).toEqual(new Set(['f0.x']))
+    expect(changedSlots(t, 2)).toEqual(new Set(['o7[0]']))
+  })
+
+  it('reports nothing at the first step', () => {
+    expect(changedSlots(t, 0).size).toBe(0)
+  })
+
+  it('does not count slots that are new', () => {
+    for (let i = 1; i < trace.steps.length; i++) {
+      const before = slotValues(trace.steps[i - 1])
+      for (const key of changedSlots(trace, i)) expect(before.has(key)).toBe(true)
+    }
+  })
+})
