@@ -25,7 +25,8 @@ if [ ! -x .jdk/bin/java ]; then
   curl -fsSL "https://api.adoptium.net/v3/binary/latest/25/ga/linux/$arch/jdk/hotspot/normal/eclipse" \
     | tar xz -C .jdk --strip-components=1
 fi
-.jdk/bin/java -version 2>&1 | head -1
+# sed reads all of it: head would exit early, and with pipefail java's SIGPIPE stops the script
+.jdk/bin/java -version 2>&1 | sed -n 1p
 
 # --- runner classes ---
 rm -rf .build/runner && mkdir -p .build/runner
@@ -67,7 +68,7 @@ WantedBy=default.target
 UNIT
 
 systemctl --user daemon-reload
-systemctl --user enable java-trace >/dev/null 2>&1
+systemctl --user enable --quiet java-trace
 systemctl --user restart java-trace
 
 # Keep user services running after you log out (allowed for your own account on most systems).
