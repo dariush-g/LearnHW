@@ -77,6 +77,14 @@ export default function Code() {
             <p>Add and remove values and watch the tree grow and lean. Switch rebalancing on to see each AVL rotation one link at a time, or off to see the same values make a stick.</p>
             <span className="button">Open</span>
           </Link>
+
+          <Link className="widget-card" to="/code/java-memory">
+            <div className="title-row">
+              <h3>Java Memory: Stack and Heap</h3>
+            </div>
+            <p>Step through a real Java program one line at a time and watch variables land on the stack and objects land on the heap, with arrows for every reference.</p>
+            <span className="button">Open</span>
+          </Link>
         </div>
 
         <h2 className="h5 eyebrow" style={{ marginTop: '2rem' }}>Cryptography</h2>

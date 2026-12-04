@@ -1,0 +1,14 @@
+{
+  "example": "Basics",
+  "source": "void main() {\n    int x = 10;\n    double y = 5.0;\n    char c = 'c';\n    var list = new ArrayList<String>();\n    list.add(\"hi\");\n    list.add(\"hello\");\n\n    System.out.print(x + y + c + list.toString());\n}\n",
+  "steps": [
+    {"event":"line","line":2,"stdout":"","frames":[{"method":"main","class":"Basics","line":2,"locals":[]}],"heap":{}},
+    {"event":"line","line":3,"stdout":"","frames":[{"method":"main","class":"Basics","line":3,"locals":[{"name":"x","type":"int","value":"10"}]}],"heap":{}},
+    {"event":"line","line":4,"stdout":"","frames":[{"method":"main","class":"Basics","line":4,"locals":[{"name":"x","type":"int","value":"10"},{"name":"y","type":"double","value":"5.0"}]}],"heap":{}},
+    {"event":"line","line":5,"stdout":"","frames":[{"method":"main","class":"Basics","line":5,"locals":[{"name":"x","type":"int","value":"10"},{"name":"y","type":"double","value":"5.0"},{"name":"c","type":"char","value":"'c'"}]}],"heap":{}},
+    {"event":"line","line":6,"stdout":"","frames":[{"method":"main","class":"Basics","line":6,"locals":[{"name":"x","type":"int","value":"10"},{"name":"y","type":"double","value":"5.0"},{"name":"c","type":"char","value":"'c'"},{"name":"list","type":"ArrayList<String>","ref":320}]}],"heap":{"320":{"type":"ArrayList","kind":"list","elements":[]}}},
+    {"event":"line","line":7,"stdout":"","frames":[{"method":"main","class":"Basics","line":7,"locals":[{"name":"x","type":"int","value":"10"},{"name":"y","type":"double","value":"5.0"},{"name":"c","type":"char","value":"'c'"},{"name":"list","type":"ArrayList<String>","ref":320}]}],"heap":{"320":{"type":"ArrayList","kind":"list","elements":[{"ref":333}]},"333":{"type":"String","kind":"string","value":"hi"}}},
+    {"event":"line","line":9,"stdout":"","frames":[{"method":"main","class":"Basics","line":9,"locals":[{"name":"x","type":"int","value":"10"},{"name":"y","type":"double","value":"5.0"},{"name":"c","type":"char","value":"'c'"},{"name":"list","type":"ArrayList<String>","ref":320}]}],"heap":{"320":{"type":"ArrayList","kind":"list","elements":[{"ref":333},{"ref":335}]},"333":{"type":"String","kind":"string","value":"hi"},"335":{"type":"String","kind":"string","value":"hello"}}},
+    {"event":"return","line":10,"stdout":"114.0[hi, hello]","frames":[{"method":"main","class":"Basics","line":10,"locals":[{"name":"x","type":"int","value":"10"},{"name":"y","type":"double","value":"5.0"},{"name":"c","type":"char","value":"'c'"},{"name":"list","type":"ArrayList<String>","ref":320}]}],"heap":{"320":{"type":"ArrayList","kind":"list","elements":[{"ref":333},{"ref":335}]},"333":{"type":"String","kind":"string","value":"hi"},"335":{"type":"String","kind":"string","value":"hello"}}}
+  ]
+}
