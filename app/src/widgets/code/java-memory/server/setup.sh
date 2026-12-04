@@ -29,7 +29,7 @@ fi
 .jdk/bin/java -version 2>&1 | sed -n 1p
 
 # --- runner classes ---
-rm -rf .build/runner && mkdir -p .build/runner
+rm -rf .build/runner && mkdir -p .build/runner  # .build/ also holds the unit file
 .jdk/bin/javac -d .build/runner runner/Tracer.java runner/JvmTraceRunner.java runner/Sandbox.java
 
 # --- settings file (kept across reruns) ---
@@ -48,9 +48,10 @@ ENV
 fi
 
 # --- systemd user service ---
-unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-mkdir -p "$unit_dir"
-cat > "$unit_dir/java-trace.service" <<UNIT
+# The unit file lives in .build/ and is linked into systemd, rather than
+# written to ~/.config/systemd/user, which this systemd may not search.
+unit="$here/.build/java-trace.service"
+cat > "$unit" <<UNIT
 [Unit]
 Description=Java trace server for the Java Memory widget
 
@@ -67,6 +68,16 @@ Restart=on-failure
 WantedBy=default.target
 UNIT
 
+# Clear out an earlier install (including the old copy in ~/.config).
+systemctl --user disable --quiet java-trace 2>/dev/null || true
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/java-trace.service"
+systemctl --user daemon-reload
+
+if ! systemctl --user link "$unit" >/dev/null; then
+  echo "systemd would not take the unit. Its search path:" >&2
+  systemctl --user show -p UnitPath --value | tr ' ' '\n' >&2
+  exit 1
+fi
 systemctl --user daemon-reload
 systemctl --user enable --quiet java-trace
 systemctl --user restart java-trace
