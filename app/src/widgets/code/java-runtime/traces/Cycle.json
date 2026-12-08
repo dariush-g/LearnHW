@@ -1,0 +1,14 @@
+{
+  "example": "Cycle",
+  "source": "class Node {\n    Node next;\n}\n\nvoid main() {\n    Node a = new Node();\n    Node b = new Node();\n    a.next = b;\n    b.next = a;\n    a = null;\n    b = null;\n    System.gc();\n}\n",
+  "steps": [
+    {"event":"line","line":6,"stdout":"","frames":[{"method":"main","class":"Cycle","line":6,"locals":[]}],"heap":{}},
+    {"event":"line","line":7,"stdout":"","frames":[{"method":"main","class":"Cycle","line":7,"locals":[{"name":"a","type":"Node","ref":321}]}],"heap":{"321":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":null}]}}},
+    {"event":"line","line":8,"stdout":"","frames":[{"method":"main","class":"Cycle","line":8,"locals":[{"name":"a","type":"Node","ref":321},{"name":"b","type":"Node","ref":322}]}],"heap":{"321":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":null}]},"322":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":null}]}}},
+    {"event":"line","line":9,"stdout":"","frames":[{"method":"main","class":"Cycle","line":9,"locals":[{"name":"a","type":"Node","ref":321},{"name":"b","type":"Node","ref":322}]}],"heap":{"321":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":322}]},"322":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":null}]}}},
+    {"event":"line","line":10,"stdout":"","frames":[{"method":"main","class":"Cycle","line":10,"locals":[{"name":"a","type":"Node","ref":321},{"name":"b","type":"Node","ref":322}]}],"heap":{"321":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":322}]},"322":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":321}]}}},
+    {"event":"line","line":11,"stdout":"","frames":[{"method":"main","class":"Cycle","line":11,"locals":[{"name":"a","type":"Node","ref":null},{"name":"b","type":"Node","ref":322}]}],"heap":{"322":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":321}]},"321":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":322}]}}},
+    {"event":"line","line":12,"stdout":"","frames":[{"method":"main","class":"Cycle","line":12,"locals":[{"name":"a","type":"Node","ref":null},{"name":"b","type":"Node","ref":null}]}],"heap":{},"garbage":{"321":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":322}]},"322":{"type":"Node","kind":"object","fields":[{"name":"next","type":"Node","ref":321}]}}},
+    {"event":"return","line":13,"stdout":"","frames":[{"method":"main","class":"Cycle","line":13,"locals":[{"name":"a","type":"Node","ref":null},{"name":"b","type":"Node","ref":null}]}],"heap":{},"gc":{"collected":[321, 322],"log":["GC(0) Pause Full (System.gc()) 3M->1M(123M) 1.516ms"]}}
+  ]
+}

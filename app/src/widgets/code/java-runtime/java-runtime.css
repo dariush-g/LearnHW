@@ -243,6 +243,53 @@
 .jr-swatch--garbage { border: 2px dashed var(--fs-muted); opacity: .7; }
 .jr-swatch--marked { border: 2px solid var(--jr-mark); }
 
+/* ---------- the reading under the widget (light page, white cards) ---------- */
+.jr-learn { margin-top: 2rem; padding: 0 .75rem; }
+.jr-learn .eyebrow { margin-bottom: .2rem; }
+.jr-learn__group { margin: 1.4rem 0 .6rem; }
+.jr-learn__grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; }
+.jr-card { padding: 1rem 1.15rem; }
+.jr-card p { margin: 0; line-height: 1.55; }
+.jr-card p + p { margin-top: .6rem; }
+.jr-card__title { margin-bottom: .45rem; }
+.jr-learn code { font-family: var(--fs-mono); font-size: .9em; }
+
+/* the log line, taken apart; each part and its meaning share a color */
+.jr-log { margin-top: 1rem; }
+.jr-log__line {
+  display: block; margin: .7rem 0 .8rem; padding: .6rem .8rem; border-radius: 6px; overflow-x: auto; white-space: pre;
+  background: var(--fs-bg); color: var(--fs-ink); font-size: .95rem;
+}
+.jr-log__parts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem .9rem; margin: 0; }
+.jr-log__parts dt { font-family: var(--fs-mono); font-weight: 700; font-size: .88rem; padding: 0 .35rem; border-radius: 4px; justify-self: start; }
+.jr-log__parts dd { margin: 0; line-height: 1.5; }
+.jr-log__part--n { color: #8b949e; }
+.jr-log__part--kind { color: #79c0ff; }
+.jr-log__part--cause { color: #ffa657; }
+.jr-log__part--size { color: #7ee787; }
+.jr-log__part--heap { color: #d2a8ff; }
+.jr-log__part--time { color: #e3b341; }
+.jr-log__parts dt { background: var(--fs-bg); }
+
+/* Try it */
+.jr-try { display: flex; flex-direction: column; gap: .6rem; }
+.jr-try .jr-card__title { margin-bottom: 0; }
+.jr-try__code {
+  margin: 0; padding: .6rem .8rem; border-radius: 6px; overflow-x: auto;
+  background: var(--fs-bg); color: var(--fs-ink); font-family: var(--fs-mono); font-size: .8rem; line-height: 1.5;
+}
+.jr-try__code code { font-size: inherit; }
+.jr-try__load { align-self: flex-start; }
+.jr-try__off { font-size: .85rem; }
+.jr-simplified { margin-top: 1rem; }
+.jr-simplified ul { margin: 0; padding-left: 1.2rem; line-height: 1.55; }
+.jr-simplified li + li { margin-top: .4rem; }
+
+@media (max-width: 560px) {
+  .jr-log__parts { grid-template-columns: 1fr; }
+  .jr-log__parts dd { margin-bottom: .4rem; }
+}
+
 /* ---------- step controls ---------- */
 .jr-scrub { position: relative; flex: 1 0 100%; }
 .jr-scrub__range {

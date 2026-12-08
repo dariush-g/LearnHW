@@ -73,10 +73,13 @@ export interface Trace {
 
 const TRACE_FILES = import.meta.glob('./traces/*.json', { import: 'default' })
 
-/** Example names, from the trace files. Basics comes first, the rest alphabetically. */
+/** The example the page opens on. */
+export const DEFAULT_EXAMPLE = 'Cycle'
+
+/** Example names, from the trace files. The default comes first, the rest alphabetically. */
 export const EXAMPLES: string[] = Object.keys(TRACE_FILES)
   .map(path => path.replace(/^.*\/(.+)\.json$/, '$1'))
-  .sort((a, b) => (a === 'Basics' ? -1 : b === 'Basics' ? 1 : a.localeCompare(b)))
+  .sort((a, b) => (a === DEFAULT_EXAMPLE ? -1 : b === DEFAULT_EXAMPLE ? 1 : a.localeCompare(b)))
 
 export async function loadTrace(name: string): Promise<Trace> {
   const load = TRACE_FILES[`./traces/${name}.json`]

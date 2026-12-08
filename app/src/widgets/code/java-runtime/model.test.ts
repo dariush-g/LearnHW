@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import basics from './traces/Basics.json'
 import garbageTrace from './traces/Garbage.json'
+import cycleTrace from './traces/Cycle.json'
 import {
   EXAMPLES,
   caption,
@@ -26,8 +27,9 @@ import {
 const trace = checkTrace(basics)
 
 describe('traces', () => {
-  it('lists Basics first', () => {
-    expect(EXAMPLES[0]).toBe('Basics')
+  it('lists the Node cycle first, so the page opens on it', () => {
+    expect(EXAMPLES[0]).toBe('Cycle')
+    expect(EXAMPLES).toEqual(['Cycle', 'Basics', 'Garbage'])
   })
 
   it('every committed trace loads and passes the shape check', async () => {
@@ -192,6 +194,24 @@ describe('Garbage, the collection example', () => {
 
   it('labels garbage-only objects too', () => {
     for (const [id] of garbageEntries(before)) expect(labels.has(id)).toBe(true)
+  })
+})
+
+describe('Cycle, the default example', () => {
+  const t = checkTrace(cycleTrace)
+  const at = t.steps.findIndex(s => s.gc)
+
+  it('turns both nodes into garbage while they still point at each other', () => {
+    const before = garbageEntries(t.steps[at - 1])
+    expect(before.map(([, o]) => o.type)).toEqual(['Node', 'Node'])
+    const [[idA, a], [idB, b]] = before
+    expect(a.kind === 'object' && a.fields[0].ref).toBe(idB)
+    expect(b.kind === 'object' && b.fields[0].ref).toBe(idA)
+  })
+
+  it('frees the whole cycle at System.gc()', () => {
+    expect(new Set(t.steps[at].gc!.collected)).toEqual(new Set(garbageEntries(t.steps[at - 1]).map(([id]) => id)))
+    expect(gcView(t, at)!.swept).toHaveLength(2)
   })
 })
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { WidgetShell } from '../../../components/widget'
 import { Stage } from './stage'
 import { CodeEditor, type CodeEditorHandle } from './editor'
+import { Explainer } from './explainer'
 import {
   EXAMPLES,
   TRACE_URL,
@@ -44,11 +45,14 @@ import './java-runtime.css'
  * picture switches to that trace. Reset brings the example back.
  *
  * model.ts loads and fetches traces and works out labels and captions;
- * stage.tsx is the picture; editor.tsx is the code panel. The page chrome is shared with the explorer family (the
+ * stage.tsx is the picture; editor.tsx is the code panel; explainer.tsx is
+ * the reading under it, whose Try it programs load into the editor. The page chrome is shared with the explorer family (the
  * .fs-* rules in secondary.css); java-runtime.css has the rest.
  * ============================================================ */
 
 type Speed = 'slow' | 'normal' | 'fast'
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const STEP_MS: Record<Speed, number> = { slow: 1600, normal: 900, fast: 400 }
 const SPEEDS: { id: Speed; label: string }[] = [
@@ -70,6 +74,7 @@ export default function JavaRuntimeExplorer() {
   /** Compile errors, with the code they were for (marks hide once it is edited). */
   const [compileErrors, setCompileErrors] = useState<{ source: string; errors: CompileError[] } | null>(null)
   const editor = useRef<CodeEditorHandle>(null)
+  const program = useRef<HTMLElement>(null)
   const pending = useRef<AbortController | null>(null)
   const [index, setIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -155,6 +160,18 @@ export default function JavaRuntimeExplorer() {
     setCompileErrors(null)
   }
 
+  // A Try it program from the reading: into the editor, ready to Run.
+  const tryCode = (code: string) => {
+    if (!exampleTrace) return
+    pending.current?.abort()
+    setRunning(false)
+    setPlaying(false)
+    setRunError(null)
+    setCompileErrors(null)
+    setDraft(code)
+    program.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
+  }
+
   const errorLines = useMemo(
     () => new Set(compileErrors && compileErrors.source === draft ? compileErrors.errors.map(e => e.line) : []),
     [compileErrors, draft],
@@ -238,7 +255,7 @@ export default function JavaRuntimeExplorer() {
         <WidgetShell
           className="fs-shell"
           controls={
-            <section className="fs-term jr-term" aria-label="Program">
+            <section className="fs-term jr-term" aria-label="Program" ref={program}>
               <div className="fs-term__bar">
                 <span className="fs-term__dots" aria-hidden="true"><i /><i /><i /></span>
                 <span className="fs-term__title">{edited ? 'Your code' : `${example}.java`}</span>
@@ -390,6 +407,8 @@ export default function JavaRuntimeExplorer() {
             </div>
           </div>
         </WidgetShell>
+
+        <Explainer onTry={TRACE_URL ? tryCode : null} />
       </div>
     </main>
   )
