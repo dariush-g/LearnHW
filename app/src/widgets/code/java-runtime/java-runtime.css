@@ -1,0 +1,294 @@
+/* ============================================================
+ * Java Runtime Explorer. Rules for this widget only (jr-*).
+ * The page chrome and dark palette come from .fs-page in secondary.css.
+ * ============================================================ */
+
+.jr-page {
+  --jr-next: rgba(56, 139, 253, .22);
+  --jr-ran: rgba(63, 185, 80, .14);
+  --jr-ret: rgba(227, 179, 65, .22);
+  --jr-err: rgba(248, 81, 73, .25);
+  --jr-prim: #7ee787;
+  --jr-str: #ffa657;
+  --jr-mark: #3fb950;
+  --jr-ease: cubic-bezier(.2, .7, .3, 1);
+}
+
+/* ---------- program panel (right) ---------- */
+.jr-term .fs-term__bar { justify-content: flex-start; }
+.jr-pick {
+  flex: none; width: auto; min-width: 0; height: auto; line-height: 1.4;
+  margin-left: auto; font: inherit; font-size: .76rem; color: var(--fs-ink);
+  background: var(--fs-bg); border: 1px solid var(--fs-line); border-radius: 4px; padding: .1rem .35rem;
+}
+
+/* The editor: a transparent textarea laid exactly over the highlighted <pre>. */
+.jr-editor { position: relative; overflow-x: auto; }
+.jr-editor:focus-within { box-shadow: inset 0 0 0 1px var(--fs-visit); }
+.jr-code, .jr-editor .jr-editor__input {
+  --jr-row: calc(.85rem * 1.6);
+  margin: 0; padding: .6rem .8rem .6rem 0; font-family: var(--fs-mono); font-size: .85rem; line-height: 1.6;
+  letter-spacing: normal; tab-size: 4; min-width: 100%; width: calc(3px + 2.6rem + var(--jr-cols, 40) * 1ch + .8rem);
+}
+.jr-code { position: relative; overflow: visible; color: var(--fs-ink); background: transparent; }
+.jr-editor .jr-editor__input {
+  position: absolute; inset: 0 auto 0 0; height: 100%; min-height: 0; max-width: none;
+  padding-left: calc(3px + 2.6rem); border: 0; border-radius: 0; outline: none; box-shadow: none; resize: none;
+  overflow: hidden; white-space: pre; color: transparent; caret-color: var(--fs-ink); background: transparent;
+}
+.jr-editor .jr-editor__input::selection { background: rgba(121, 192, 255, .3); }
+.jr-editor .jr-editor__input[readonly] { cursor: default; }
+.jr-line {
+  position: relative; display: flex; padding-right: .8rem; border-left: 3px solid transparent;
+  transition: background-color .3s ease;
+}
+.jr-line--here .jr-line__no { color: var(--fs-ink); }
+
+/* The current-line highlight is one bar that slides from line to line. */
+.jr-marker {
+  position: absolute; left: 0; right: 0; top: .6rem; height: var(--jr-row);
+  border-left: 3px solid var(--fs-base); background: var(--jr-next);
+  transform: translateY(calc(var(--jr-at, 0) * var(--jr-row)));
+  transition: transform .28s var(--jr-ease), background-color .2s, border-color .2s;
+  pointer-events: none;
+}
+.jr-marker--return { background: var(--jr-ret); border-left-color: var(--fs-here); }
+.jr-marker--exception { background: var(--jr-err); border-left-color: var(--fs-error); }
+.jr-line__no {
+  flex: none; width: 2.6rem; padding-right: .8rem; text-align: right;
+  color: var(--fs-muted); user-select: none;
+}
+.jr-line__text { white-space: pre; }
+.jr-line--ran { background: var(--jr-ran); }
+.jr-line--error { background: var(--jr-err); }
+.jr-line--error .jr-line__no { color: color-mix(in srgb, var(--fs-error) 75%, white); }
+.jr-line--error .jr-line__text { text-decoration: underline wavy var(--fs-error); text-underline-offset: 3px; }
+
+/* Run, Reset, and what happened */
+.jr-runbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+  padding: .55rem .8rem; border-top: 1px solid var(--fs-line); background: var(--fs-panel);
+}
+.jr-runbar .btn { min-height: 32px; }
+.jr-runbar__note { font-size: .74rem; color: var(--fs-muted); }
+.jr-diags {
+  margin: 0; padding: .55rem .8rem .7rem; border-top: 1px solid var(--fs-line);
+  background: color-mix(in srgb, var(--fs-error) 10%, var(--fs-bg)); font-size: .8rem;
+}
+.jr-diags--plain { color: color-mix(in srgb, var(--fs-error) 75%, white); }
+.jr-diags__title {
+  margin-bottom: .3rem; font-size: .66rem; letter-spacing: .08em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--fs-error) 75%, white);
+}
+.jr-diags ul { margin: 0; padding: 0; list-style: none; }
+.jr-diag {
+  display: flex; gap: .6rem; width: 100%; padding: .2rem .3rem; text-align: left; font: inherit; color: var(--fs-ink);
+  background: transparent; border: 0; border-radius: 4px; cursor: pointer;
+}
+.jr-diag:hover, .jr-diag:focus-visible { background: rgba(248, 81, 73, .15); outline: none; }
+.jr-diag__line { flex: none; color: color-mix(in srgb, var(--fs-error) 75%, white); font-weight: 700; }
+.jr-diag__msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.jr-out { border-top: 1px solid var(--fs-line); padding: .5rem .8rem .8rem; }
+.jr-out__title {
+  font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; color: var(--fs-muted); margin-bottom: .3rem;
+}
+.jr-out__text {
+  margin: 0; min-height: 1.6em; padding: .4rem .6rem; border-radius: 6px; background: var(--fs-well);
+  font-family: var(--fs-mono); font-size: .82rem; color: var(--fs-ink); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.jr-out__empty { color: var(--fs-muted); font-style: italic; }
+.jr-out__err { display: block; color: color-mix(in srgb, var(--fs-error) 75%, white); }
+
+/* ---------- picture (left) ---------- */
+.jr-figure { position: relative; display: flex; flex-direction: column; }
+/* the code was edited: the picture is of the old program until Run */
+.jr-figure--stale .jr-stage, .jr-figure--stale .fs-caption { opacity: .35; filter: grayscale(.6); transition: opacity .2s; }
+.jr-stale {
+  position: absolute; z-index: 2; top: 1rem; left: 50%; transform: translateX(-50%);
+  padding: .45rem .8rem; border-radius: 999px; font-size: .8rem; white-space: nowrap;
+  color: var(--fs-ink); background: var(--fs-panel); border: 1px solid var(--fs-visit);
+  animation: jr-in .2s ease 1;
+}
+.jr-loading, .jr-error { margin: 0; padding: 2rem 1.1rem; color: var(--fs-muted); }
+.jr-error { color: color-mix(in srgb, var(--fs-error) 75%, white); }
+
+.jr-stage {
+  display: grid; grid-template-columns: minmax(240px, 2fr) minmax(280px, 3fr);
+  min-height: clamp(320px, 52vh, 620px); font-size: .82rem;
+}
+.jr-col { padding: .8rem 1rem; min-width: 0; }
+.jr-col + .jr-col { border-left: 1px solid var(--fs-line); }
+.jr-col__title {
+  margin: 0 0 .6rem; font-family: var(--fs-mono); font-size: .7rem; font-weight: 700;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--fs-muted);
+}
+.jr-col__title--sub { margin-top: 1rem; }
+
+/* stack: newest frame on top */
+.jr-frames { display: flex; flex-direction: column; gap: .5rem; }
+.jr-frame {
+  border: 1px solid var(--fs-line); border-radius: 8px; background: var(--fs-panel);
+  padding: .35rem .55rem .45rem; opacity: .72; transition: opacity .2s, border-color .2s;
+}
+.jr-frame--top { opacity: 1; border-color: var(--fs-base); }
+.jr-frame__head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .2rem; }
+.jr-frame__name { font-weight: 700; }
+.jr-frame__line { font-size: .72rem; color: var(--fs-muted); }
+.jr-statics { opacity: 1; border-style: dashed; }
+.jr-statics .jr-slot:first-child { border-top: 0; }
+
+/* a slot: name, type, then the value or arrow chip on the right */
+.jr-slot {
+  display: grid; grid-template-columns: auto 1fr auto; gap: .55rem; align-items: baseline;
+  padding: .2rem .15rem; border-top: 1px solid var(--fs-line);
+  animation: jr-in .3s ease 1;
+}
+.jr-slot__name { font-weight: 700; }
+.jr-slot__type, .jr-slot__idx { color: var(--fs-muted); font-size: .74rem; }
+.jr-slot--ret .jr-slot__name { color: var(--fs-here); }
+.jr-prim { color: var(--jr-prim); }
+.jr-str { color: var(--jr-str); }
+.jr-null { color: var(--fs-muted); font-style: italic; }
+.jr-ref {
+  padding: 0 .35rem; border-radius: 4px; cursor: default; white-space: nowrap;
+  color: var(--fs-base-ink); background: rgba(56, 139, 253, .14);
+  transition: background .12s, color .12s;
+}
+.jr-ref--hot { background: var(--fs-base); color: #fff; }
+
+/* a value the last line changed: a short glow, replayed each step */
+.jr-val--changed { display: inline-block; border-radius: 4px; animation: jr-changed 1s ease-out 1; }
+.jr-empty { padding: .2rem .15rem; color: var(--fs-muted); font-style: italic; }
+.jr-badge {
+  margin-left: .5rem; padding: 0 .4rem; border-radius: 999px; font-size: .66rem;
+  color: var(--fs-muted); background: var(--fs-line); font-family: var(--hw-font-sans);
+}
+
+/* heap */
+.jr-objects { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-start; align-content: flex-start; }
+.jr-obj {
+  min-width: 150px; padding: .35rem .55rem .45rem; border-radius: 8px;
+  border: 1px solid var(--fs-line); background: var(--fs-panel);
+  transition: border-color .15s, box-shadow .15s;
+  animation: jr-in .3s ease 1;
+}
+.jr-obj--new { border-color: var(--fs-file); }
+.jr-obj--hot { border-color: var(--fs-base); box-shadow: 0 0 0 2px rgba(56, 139, 253, .45); }
+.jr-obj__head { display: flex; gap: .5rem; align-items: baseline; margin-bottom: .2rem; }
+.jr-obj__label { font-weight: 700; color: var(--fs-base-ink); }
+.jr-obj__type { color: var(--fs-muted); }
+
+/* garbage: nothing reaches it, but the JVM has not freed it yet */
+.jr-obj--garbage, .jr-obj--swept {
+  border-style: dashed; opacity: .5; filter: grayscale(.8);
+  transition: opacity .3s, filter .3s, border-color .15s, box-shadow .15s;
+}
+.jr-obj--garbage:hover, .jr-obj--garbage.jr-obj--hot { opacity: .85; filter: none; }
+.jr-obj--garbage .jr-obj__label, .jr-obj--swept .jr-obj__label { color: var(--fs-muted); }
+.jr-tag {
+  margin-left: auto; padding: 0 .4rem; border-radius: 999px; font-size: .64rem; white-space: nowrap;
+  color: var(--fs-muted); border: 1px dashed var(--fs-muted); font-family: var(--hw-font-sans); cursor: help;
+}
+.jr-tag--kept { color: var(--fs-here); border: 1px solid var(--fs-here); }
+.jr-tag--freed { border-style: solid; cursor: default; }
+.jr-tag--marked {
+  border: 0; cursor: default; color: #fff; background: var(--jr-mark); font-weight: 700;
+  animation: jr-in .25s ease var(--jr-mark-at, 0ms) 1 both;
+}
+.jr-more { margin-top: .5rem; font-size: .76rem; }
+
+/* ---------- a collection, played on the step it happened before ---------- */
+/* mark: roots first, then one arrow further each beat */
+.jr-root--mark { animation: jr-root 1s ease 1; }
+.jr-obj--marked { animation: jr-mark .5s ease var(--jr-mark-at, 0ms) 1 both; }
+/* sweep: what was freed fades and shrinks away */
+.jr-obj--swept { animation: jr-sweep var(--jr-sweep, 650ms) ease-in var(--jr-sweep-at, 0ms) 1 both; pointer-events: none; }
+
+.jr-gc {
+  margin: -.2rem 0 .7rem; padding: .45rem .6rem .5rem; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--jr-mark) 50%, var(--fs-line));
+  background: color-mix(in srgb, var(--jr-mark) 8%, var(--fs-panel));
+  animation: jr-in .3s ease 1;
+}
+.jr-gc__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
+.jr-gc__title { font-weight: 700; margin-right: auto; }
+.jr-gc__phase {
+  padding: 0 .45rem; border-radius: 999px; font-size: .7rem; color: var(--fs-muted); border: 1px solid var(--fs-line);
+}
+.jr-gc__phase--mark { animation: jr-phase var(--jr-sweep-at, 0ms) step-end 1; }
+.jr-gc__phase--sweep { animation: jr-phase var(--jr-sweep, 650ms) step-end var(--jr-sweep-at, 0ms) 1 forwards; }
+.jr-gc__gauge {
+  position: relative; margin-top: .45rem; height: 1.35rem; border-radius: 4px; overflow: hidden;
+  background: var(--fs-well); border: 1px solid var(--fs-line);
+}
+.jr-gc__fill {
+  position: absolute; inset: 0 auto 0 0; width: var(--jr-after);
+  background: color-mix(in srgb, var(--jr-mark) 35%, transparent);
+  animation: jr-gauge var(--jr-sweep, 650ms) ease-in-out var(--jr-sweep-at, 0ms) 1 both;
+}
+.jr-gc__nums { position: relative; padding: 0 .45rem; font-size: .72rem; line-height: 1.35rem; color: var(--fs-ink); }
+.jr-gc__log {
+  display: block; margin-top: .35rem; font-family: var(--fs-mono); font-size: .7rem; color: var(--fs-muted);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* legend swatches */
+.jr-swatch { flex: none; display: inline-block; width: 22px; height: 14px; border-radius: 4px; }
+.jr-swatch--next { background: rgba(56, 139, 253, .55); }
+.jr-swatch--ran { background: rgba(63, 185, 80, .45); }
+.jr-swatch--new { border: 2px solid var(--fs-file); }
+.jr-swatch--changed { background: rgba(227, 179, 65, .55); }
+.jr-swatch--ref { background: rgba(56, 139, 253, .14); border: 1px solid var(--fs-base); }
+.jr-swatch--garbage { border: 2px dashed var(--fs-muted); opacity: .7; }
+.jr-swatch--marked { border: 2px solid var(--jr-mark); }
+
+/* ---------- step controls ---------- */
+.jr-scrub { position: relative; flex: 1 0 100%; }
+.jr-scrub__range {
+  display: block; margin: .3rem 0 .4rem;
+  background: linear-gradient(to right, var(--hw-red) var(--jr-pct, 0%), var(--hw-secondary-khaki-50) var(--jr-pct, 0%));
+}
+.jr-scrub__range:disabled { cursor: default; opacity: .5; }
+/* fills during play to show when the next step lands */
+.jr-scrub__beat {
+  position: absolute; left: 0; right: 0; bottom: -.05rem; height: 2px; border-radius: 999px;
+  background: var(--hw-gold); transform-origin: left; transform: scaleX(0);
+  animation: jr-beat var(--jr-beat, 900ms) linear 1 forwards;
+}
+
+@keyframes jr-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@keyframes jr-changed {
+  0%, 25% { background: rgba(227, 179, 65, .55); box-shadow: 0 0 0 3px rgba(227, 179, 65, .55); }
+  100% { background: transparent; box-shadow: 0 0 0 3px transparent; }
+}
+@keyframes jr-beat { to { transform: scaleX(1); } }
+@keyframes jr-root {
+  0%, 35% { border-color: var(--jr-mark); box-shadow: 0 0 0 3px color-mix(in srgb, var(--jr-mark) 45%, transparent); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+@keyframes jr-mark {
+  from { border-color: var(--fs-line); box-shadow: none; }
+  30% { border-color: var(--jr-mark); box-shadow: 0 0 0 3px color-mix(in srgb, var(--jr-mark) 45%, transparent); }
+  to { border-color: var(--jr-mark); box-shadow: none; }
+}
+@keyframes jr-sweep {
+  from { opacity: .5; transform: none; }
+  to { opacity: 0; transform: scale(.85) translateY(6px); filter: grayscale(1) blur(2px); }
+}
+@keyframes jr-phase {
+  from, to { color: #fff; background: var(--jr-mark); border-color: var(--jr-mark); }
+}
+@keyframes jr-gauge { from { width: var(--jr-before); } to { width: var(--jr-after); } }
+@media (prefers-reduced-motion: reduce) {
+  .jr-slot, .jr-obj, .jr-gc, .jr-root--mark, .jr-tag--marked, .jr-gc__phase, .jr-gc__fill { animation: none; }
+  .jr-obj--marked { border-color: var(--jr-mark); }
+  .jr-val--changed { animation-duration: .01ms; background: rgba(227, 179, 65, .3); }
+  .jr-marker, .jr-line { transition: none; }
+  .jr-scrub__beat { display: none; }
+}
+
+@media (max-width: 900px) {
+  .jr-stage { grid-template-columns: 1fr; }
+  .jr-col + .jr-col { border-left: 0; border-top: 1px solid var(--fs-line); }
+}

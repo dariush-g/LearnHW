@@ -30,7 +30,12 @@ A step is the state **just before** `line` executes, except for:
   "returnValue": Value,      // only on "return" from a non-void method
   "stdout": "114.0[hi]",     // everything printed so far (cumulative)
   "frames": [ Frame, ... ],  // bottom (main) first, top last
-  "heap": { "<id>": Object } // only objects reachable from frames
+  "statics": [ Static, ... ], // optional: user classes' static fields
+  "heap": { "<id>": Object }, // objects reachable from frames or statics
+  "garbage": { "<id>": Object }, // optional: unreachable, not freed yet (newest 60)
+  "garbageMore": 12,         // optional: older unreachable objects left out of garbage
+  "gc": { "collected": [333, 346], "log": ["GC(0) Pause Full (System.gc()) 3M->1M(123M) 1.5ms"] }
+                             // optional: the JVM collected since the last step
 }
 ```
 
@@ -48,6 +53,15 @@ A step is the state **just before** `line` executes, except for:
 
 Locals appear only once declared (in scope), so the stack fills in step by step.
 `type` is source-like and keeps generics: `ArrayList<String>`, `int[]`, `Node`.
+
+## Static
+
+```jsonc
+{ "class": "Counter", "name": "count", "type": "int", ...Value }
+```
+
+Static fields of user classes, once the class is initialized. They are GC
+roots like locals, so what they point to is in `heap`.
 
 ## Value
 
@@ -78,8 +92,24 @@ Collections are summarized at the macro level: a list holds refs to its
 elements, with no `elementData` or capacity. Limits: 100 elements per
 container, 300 objects per step, 2000 steps per trace.
 
+## Garbage collection
+
+Nothing about collection is simulated. The traced JVM runs the Serial
+collector (`-XX:+UseSerialGC`, so traces match on every machine) and logs to
+a file (`-Xlog:gc`). At each step the tracer splits every object it has seen
+and the JVM has not freed into `heap` (reachable from a frame or a static
+field) and `garbage` (the rest). When the log has grown, it asks JDI which
+of those objects were freed (`ObjectReference.isCollected`) and puts them, and
+the new log lines, in that step's `gc`.
+
+- `collected` only lists objects the trace had shown. Objects made and dropped
+  between two steps (a temporary inside one expression) are freed too, but
+  only the log's sizes count them.
+- Garbage can survive a collection when something the trace does not show
+  still holds it: string literals (string pool), small `Integer`s (the box
+  cache), interned strings. The widget tags those as kept by the JVM.
+- Log lines have no decorations: `GC(n) Pause Young|Full (cause) before->after(heap size) time`.
+
 ## Simplifications
 - Steps inside one-line constructors (including the implicit constructor of a
   record) are skipped. Multi-line constructors are stepped through normally.
-- GC is approximated: an object is shown exactly while it is reachable from a
-  live frame. Real collection timing is not modeled.

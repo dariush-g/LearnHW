@@ -78,11 +78,11 @@ export default function Code() {
             <span className="button">Open</span>
           </Link>
 
-          <Link className="widget-card" to="/code/java-memory">
+          <Link className="widget-card" to="/code/java-runtime">
             <div className="title-row">
-              <h3>Java Memory: Stack and Heap</h3>
+              <h3>Java Runtime Explorer</h3>
             </div>
-            <p>Step through a real Java program one line at a time and watch variables land on the stack and objects land on the heap, with arrows for every reference.</p>
+            <p>Step through a real Java program one line at a time and watch variables land on the stack, objects land on the heap with arrows for every reference, and the garbage collector sweep away what nothing points to anymore.</p>
             <span className="button">Open</span>
           </Link>
         </div>

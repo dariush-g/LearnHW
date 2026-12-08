@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import basics from './traces/Basics.json'
+import garbageTrace from './traces/Garbage.json'
 import {
   EXAMPLES,
   caption,
   changedSlots,
   checkTrace,
+  garbageEntries,
+  gcSentence,
+  gcView,
   heapEntries,
+  markDepths,
+  parseGcLog,
   loadTrace,
   newObjects,
   objectLabels,
   previousLine,
   readRunReply,
   slotValues,
+  survivors,
   type Step,
   type Trace,
 } from './model'
@@ -142,5 +149,106 @@ describe('readRunReply', () => {
     expect(readRunReply(basics).kind).toBe('trace')
     expect(readRunReply({ source: 'x', steps: [] }).kind).toBe('error')
     expect(readRunReply(null).kind).toBe('error')
+  })
+})
+
+describe('Garbage, the collection example', () => {
+  const t = checkTrace(garbageTrace)
+  const labels = objectLabels(t)
+  const at = t.steps.findIndex(s => s.gc)
+  const before = t.steps[at - 1]
+
+  it('keeps the static list alive as a root', () => {
+    const saved = t.steps[0].statics?.find(f => f.name === 'saved')
+    expect(saved).toMatchObject({ class: 'Garbage', type: 'List<Point>' })
+    expect(t.steps[0].heap[String(saved!.ref)]).toMatchObject({ kind: 'list' })
+  })
+
+  it('turns the overwritten Point into garbage, not freed yet', () => {
+    const after = t.steps.find(s => s.line === 9)!
+    const [[, point]] = garbageEntries(after)
+    expect(point).toMatchObject({ type: 'Point', kind: 'object' })
+    expect(newObjects(t, t.steps.indexOf(after)).size).toBe(0)
+  })
+
+  it('has System.gc() free exactly the garbage, with the JVM log', () => {
+    const gc = t.steps[at].gc!
+    expect(new Set(gc.collected)).toEqual(new Set(garbageEntries(before).map(([id]) => id)))
+    expect(parseGcLog(gc.log[0])).toMatchObject({ kind: 'Full', cause: 'System.gc()' })
+    expect(garbageEntries(t.steps[at])).toHaveLength(0)
+  })
+
+  it('draws the freed objects as they were and marks the rest', () => {
+    const view = gcView(t, at)!
+    expect(view.swept.map(([, o]) => o.type).sort()).toEqual(['Point', 'String'])
+    expect(view.freed).toBe(2)
+    // b, and the list with the Point in it (via the static field)
+    expect([...view.marked.values()].sort()).toEqual([0, 0, 1])
+    expect(gcView(t, at - 1)).toBeNull()
+    expect(caption(t.steps[at], labels, view)).toBe(
+      'The garbage collector ran (System.gc() asked for it): it marked 3 objects still in use and freed 2 objects. About to run line 12.',
+    )
+  })
+
+  it('labels garbage-only objects too', () => {
+    for (const [id] of garbageEntries(before)) expect(labels.has(id)).toBe(true)
+  })
+})
+
+describe('garbage collection helpers', () => {
+  it('reads Serial GC log lines', () => {
+    expect(parseGcLog('GC(3) Pause Young (Allocation Failure) 34M->2M(123M) 3.104ms')).toMatchObject({
+      kind: 'Young',
+      cause: 'Allocation Failure',
+      before: '34M',
+      after: '2M',
+      size: '123M',
+    })
+    expect(parseGcLog('something else')).toMatchObject({ kind: null, text: 'something else' })
+  })
+
+  const s = (extra: Partial<Step>): Step => ({
+    event: 'line', line: 1, stdout: '', frames: [{ method: 'main', class: 'T', line: 1, locals: [] }], heap: {}, ...extra,
+  })
+  const str = (value: string) => ({ type: 'String', kind: 'string' as const, value })
+
+  it('marks breadth-first from locals and statics, skipping garbage', () => {
+    const step = s({
+      frames: [{ method: 'main', class: 'T', line: 1, locals: [{ name: 'a', type: 'int[]', ref: 1 }] }],
+      statics: [{ class: 'T', name: 'k', type: 'String', ref: 3 }],
+      heap: { 1: { type: 'Object[]', kind: 'array', length: 1, elements: [{ ref: 2 }] }, 2: str('x'), 3: str('y') },
+      garbage: { 4: str('z') },
+    })
+    expect(markDepths(step)).toEqual(new Map([[1, 0], [3, 0], [2, 1]]))
+  })
+
+  it('tags garbage that lived through a collection, until it is reachable again', () => {
+    const t: Trace = {
+      example: 'T',
+      source: '',
+      steps: [
+        s({ heap: { 1: str('lit') } }),
+        s({ garbage: { 1: str('lit'), 2: str('tmp') } }),
+        s({ garbage: { 1: str('lit') }, gc: { collected: [2], log: [] } }),
+        s({ garbage: { 1: str('lit') } }),
+        s({ heap: { 1: str('lit') } }),
+        s({ garbage: { 1: str('lit') } }),
+      ],
+    }
+    expect(survivors(t, 1)).toEqual(new Set())
+    expect(survivors(t, 2)).toEqual(new Set([1]))
+    expect(survivors(t, 3)).toEqual(new Set([1]))
+    expect(survivors(t, 5)).toEqual(new Set())
+  })
+
+  it('words a collection with no log or several runs', () => {
+    const marked = new Map([[1, 0]])
+    expect(gcSentence({ log: [], marked, swept: [], freed: 1 })).toBe(
+      'The garbage collector ran: it marked 1 object still in use and freed 1 object.',
+    )
+    const young = parseGcLog('GC(0) Pause Young (Allocation Failure) 34M->2M(123M) 3.1ms')
+    expect(gcSentence({ log: [young, young], marked: new Map(), swept: [], freed: 0 })).toBe(
+      'The garbage collector ran 2 times (the heap ran out of room for a new object): it marked 0 objects still in use and freed 0 objects.',
+    )
   })
 })

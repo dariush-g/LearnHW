@@ -1,11 +1,11 @@
 /* ============================================================
- * Java Memory: the trace model.
+ * Java Runtime Explorer: the trace model.
  *
  * A trace is a recording of a real JVM running one example, one step per
  * line of source (see traces/FORMAT.md; tracer/ makes them). This file
  * holds the types for that JSON, loads the traces, and works out what the
- * picture needs: short object labels, what is new at a step, and the
- * caption for a step.
+ * picture needs: short object labels, what is new at a step, what the
+ * garbage collector did, and the caption for a step.
  * ============================================================ */
 
 export type ObjectId = number
@@ -15,6 +15,8 @@ export type Value = { value: string } | { ref: ObjectId | null }
 
 export interface Local { name: string; type: string; value?: string; ref?: ObjectId | null }
 export interface Field { name: string; type: string; value?: string; ref?: ObjectId | null }
+/** A static field of a user class: a GC root, like a local. */
+export interface StaticField { class: string; name: string; type: string; value?: string; ref?: ObjectId | null }
 
 export interface Frame {
   method: string
@@ -45,8 +47,16 @@ export interface Step {
   stdout: string
   /** Bottom (main) first. */
   frames: Frame[]
-  /** Only objects something on the stack can reach. Keys are object ids. */
+  /** User classes' static fields, once each class is initialized. */
+  statics?: StaticField[]
+  /** Objects the stack or a static field can reach. Keys are object ids. */
   heap: Record<string, HeapObject>
+  /** Objects nothing reaches any more that the JVM has not freed yet (the newest ones, if many). */
+  garbage?: Record<string, HeapObject>
+  /** How many older unreachable objects are left out of `garbage`. */
+  garbageMore?: number
+  /** The JVM collected garbage since the last step: which seen objects it freed, and its own GC log lines. */
+  gc?: { collected: ObjectId[]; log: string[] }
 }
 
 export interface Trace {
@@ -150,9 +160,38 @@ export const refOf = (v: Value | Local | Field): ObjectId | null => (isRef(v) ? 
 
 /** Heap entries in a step, oldest object first (JVM ids grow with allocation). */
 export function heapEntries(step: Step): [ObjectId, HeapObject][] {
-  return Object.entries(step.heap)
+  return entries(step.heap)
+}
+
+/** Unreachable objects at a step that the JVM has not freed yet, oldest first. */
+export function garbageEntries(step: Step): [ObjectId, HeapObject][] {
+  return entries(step.garbage ?? {})
+}
+
+function entries(objects: Record<string, HeapObject>): [ObjectId, HeapObject][] {
+  return Object.entries(objects)
     .map(([id, obj]) => [Number(id), obj] as [ObjectId, HeapObject])
     .sort((a, b) => a[0] - b[0])
+}
+
+/** Ids of every object a value or object points to. */
+function refsOf(obj: HeapObject): ObjectId[] {
+  const out: ObjectId[] = []
+  const add = (v: Value | Field) => { const r = refOf(v); if (r !== null) out.push(r) }
+  switch (obj.kind) {
+    case 'array':
+    case 'list':
+    case 'set':
+      obj.elements.forEach(add)
+      break
+    case 'map':
+      obj.entries.forEach(e => { add(e.key); add(e.value) })
+      break
+    case 'object':
+      obj.fields.forEach(add)
+      break
+  }
+  return out
 }
 
 /**
@@ -162,7 +201,7 @@ export function heapEntries(step: Step): [ObjectId, HeapObject][] {
 export function objectLabels(trace: Trace): Map<ObjectId, string> {
   const labels = new Map<ObjectId, string>()
   for (const step of trace.steps) {
-    for (const [id] of heapEntries(step)) {
+    for (const [id] of [...heapEntries(step), ...garbageEntries(step)].sort((a, b) => a[0] - b[0])) {
       if (!labels.has(id)) labels.set(id, `@${labels.size + 1}`)
     }
   }
@@ -172,8 +211,8 @@ export function objectLabels(trace: Trace): Map<ObjectId, string> {
 /** Objects present at `index` that were not there one step before. */
 export function newObjects(trace: Trace, index: number): Set<ObjectId> {
   if (index <= 0) return new Set()
-  const before = trace.steps[index - 1].heap
-  return new Set(heapEntries(trace.steps[index]).map(([id]) => id).filter(id => !(String(id) in before)))
+  const { heap, garbage = {} } = trace.steps[index - 1]
+  return new Set(heapEntries(trace.steps[index]).map(([id]) => id).filter(id => !(id in heap) && !(id in garbage)))
 }
 
 /** The line that ran just before this step (null at the start). */
@@ -194,6 +233,7 @@ export function slotValues(step: Step): Map<string, string> {
     if (frame.this !== undefined) out.set(`f${i}.this`, `@${frame.this}`)
     for (const local of frame.locals) put(`f${i}.${local.name}`, local)
   })
+  for (const f of step.statics ?? []) put(staticPath(f), f)
   for (const [id, obj] of heapEntries(step)) {
     switch (obj.kind) {
       case 'string':
@@ -218,6 +258,9 @@ export function slotValues(step: Step): Map<string, string> {
 
 const slotText = (v: Value) => (isRef(v) ? `@${v.ref}` : v.value)
 
+/** The slotValues key of a static field. */
+export const staticPath = (f: StaticField) => `s.${f.class}.${f.name}`
+
 /** Slots that exist both at `index` and one step before, with a different value. */
 export function changedSlots(trace: Trace, index: number): Set<string> {
   if (index <= 0) return new Set()
@@ -229,6 +272,131 @@ export function changedSlots(trace: Trace, index: number): Set<string> {
   return changed
 }
 
+/* ---------- garbage collection ---------- */
+
+/** One line of the JVM's GC log (-Xlog:gc, Serial collector), read into parts. */
+export interface GcLogLine {
+  /** Young: only new objects were checked. Full: the whole heap. */
+  kind: 'Young' | 'Full' | null
+  /** Why it ran, as the JVM says it: "System.gc()", "Allocation Failure", ... */
+  cause: string | null
+  /** Heap in use before and after, and its current size, as logged ("3M"). */
+  before: string | null
+  after: string | null
+  size: string | null
+  text: string
+}
+
+export function parseGcLog(line: string): GcLogLine {
+  const m = /^GC\(\d+\) Pause (Young|Full) \((.+?)\) (\S+)->(\S+)\((\S+)\)/.exec(line)
+  return m
+    ? { kind: m[1] as 'Young' | 'Full', cause: m[2], before: m[3], after: m[4], size: m[5], text: line }
+    : { kind: null, cause: null, before: null, after: null, size: null, text: line }
+}
+
+/** What the collector did between the last step and this one, ready to draw. */
+export interface GcView {
+  log: GcLogLine[]
+  /** Live objects the mark phase reaches, with how many arrows from a root (0 = a root points right at it). */
+  marked: Map<ObjectId, number>
+  /** Freed objects, as they looked one step before (only those that were drawn then). */
+  swept: [ObjectId, HeapObject][]
+  /** How many objects were freed, counting ones not drawn. */
+  freed: number
+}
+
+/** The collection at `index`, or null if the JVM did not collect just before it. */
+export function gcView(trace: Trace, index: number): GcView | null {
+  const step = trace.steps[index]
+  if (!step?.gc) return null
+  const prev = trace.steps[index - 1]
+  const swept: [ObjectId, HeapObject][] = []
+  for (const id of step.gc.collected) {
+    const obj = prev?.garbage?.[id] ?? prev?.heap[id]
+    if (obj) swept.push([id, obj])
+  }
+  return {
+    log: step.gc.log.map(parseGcLog),
+    marked: markDepths(step),
+    swept: swept.sort((a, b) => a[0] - b[0]),
+    freed: step.gc.collected.length,
+  }
+}
+
+/** Breadth-first from the roots (locals, `this`, static fields): every live object and its distance from one. */
+export function markDepths(step: Step): Map<ObjectId, number> {
+  const depth = new Map<ObjectId, number>()
+  let wave: ObjectId[] = []
+  const visit = (id: ObjectId | null | undefined, d: number, next: ObjectId[]) => {
+    if (id === null || id === undefined || depth.has(id) || !(id in step.heap)) return
+    depth.set(id, d)
+    next.push(id)
+  }
+  for (const frame of step.frames) {
+    visit(frame.this, 0, wave)
+    for (const local of frame.locals) visit(local.ref, 0, wave)
+  }
+  for (const f of step.statics ?? []) visit(f.ref, 0, wave)
+  if (step.returnValue) visit(refOf(step.returnValue), 0, wave)
+  if (step.exception) visit(step.exception.ref, 0, wave)
+  for (let d = 1; wave.length; d++) {
+    const next: ObjectId[] = []
+    for (const id of wave) for (const r of refsOf(step.heap[id])) visit(r, d, next)
+    wave = next
+  }
+  return depth
+}
+
+/**
+ * Garbage at `index` that already lived through a collection: nothing in
+ * the program reaches it, yet the JVM kept it. Something the trace does not
+ * show still holds it, such as the string pool (for literals) or the cache
+ * of small Integers.
+ */
+export function survivors(trace: Trace, index: number): Set<ObjectId> {
+  let kept = new Set<ObjectId>()
+  for (let i = 0; i <= index && i < trace.steps.length; i++) {
+    const step = trace.steps[i]
+    const garbage = step.garbage ?? {}
+    kept = new Set([...kept].filter(id => id in garbage))
+    if (step.gc && i > 0) {
+      for (const [id] of garbageEntries(trace.steps[i - 1])) if (id in garbage) kept.add(id)
+    }
+  }
+  return kept
+}
+
+const CAUSES: Record<string, string> = {
+  'System.gc()': 'System.gc() asked for it',
+  'Allocation Failure': 'the heap ran out of room for a new object',
+}
+
+function plural(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`
+}
+
+/** Timing of the collection animation, in ms: roots light up, the mark spreads one level per beat, then the sweep. */
+export const GC_ROOTS = 350
+export const GC_LEVEL = 260
+export const GC_SWEEP = 650
+
+/** When the sweep starts: after the mark has reached the deepest live object. */
+export const gcSweepStart = (gc: GcView) => GC_ROOTS + (Math.max(-1, ...gc.marked.values()) + 1) * GC_LEVEL
+
+/** How long a step's collection takes to play, so playback can wait for it. */
+export function gcDuration(gc: GcView | null): number {
+  return gc ? gcSweepStart(gc) + GC_SWEEP : 0
+}
+
+/** One sentence on a collection: why it ran, what it kept and what it freed. */
+export function gcSentence(view: GcView): string {
+  const first = view.log[0]
+  const why = first?.cause ? CAUSES[first.cause] ?? `reason: ${first.cause}` : null
+  const runs = view.log.length > 1 ? `ran ${view.log.length} times` : 'ran'
+  const what = `marked ${plural(view.marked.size, 'object', 'objects')} still in use and freed ${plural(view.freed, 'object', 'objects')}`
+  return `The garbage collector ${runs}${why ? ` (${why})` : ''}: it ${what}.`
+}
+
 /* ---------- captions ---------- */
 
 export function describeValue(v: Value | undefined, labels: Map<ObjectId, string>): string {
@@ -237,7 +405,12 @@ export function describeValue(v: Value | undefined, labels: Map<ObjectId, string
   return v.ref === null ? 'null' : (labels.get(v.ref) ?? `#${v.ref}`)
 }
 
-export function caption(step: Step, labels: Map<ObjectId, string>): string {
+export function caption(step: Step, labels: Map<ObjectId, string>, gc?: GcView | null): string {
+  const said = stepCaption(step, labels)
+  return gc ? `${gcSentence(gc)} ${said}` : said
+}
+
+function stepCaption(step: Step, labels: Map<ObjectId, string>): string {
   const method = step.frames.at(-1)?.method ?? 'main'
   switch (step.event) {
     case 'line':

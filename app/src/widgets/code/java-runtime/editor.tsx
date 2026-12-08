@@ -1,7 +1,7 @@
 import { forwardRef, useImperativeHandle, useRef, type CSSProperties, type KeyboardEvent } from 'react'
 
 /* ============================================================
- * The code panel for Java Memory: line numbers, the sliding current-line
+ * The code panel for the Java Runtime Explorer: line numbers, the sliding current-line
  * bar, and an editable textarea laid exactly over the text.
  *
  * The textarea's own text is transparent; what shows is the <pre>
@@ -53,10 +53,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const widest = lines.reduce((n, l) => Math.max(n, l.length), 0)
 
   const lineClass = (n: number) => {
-    let cls = 'jm-line'
-    if (errorLines.has(n)) cls += ' jm-line--error'
-    else if (marker?.line === n) cls += ' jm-line--here'
-    else if (ranLine === n) cls += ' jm-line--ran'
+    let cls = 'jr-line'
+    if (errorLines.has(n)) cls += ' jr-line--error'
+    else if (marker?.line === n) cls += ' jr-line--here'
+    else if (ranLine === n) cls += ' jr-line--ran'
     return cls
   }
 
@@ -111,21 +111,21 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   }
 
   return (
-    <div className="jm-editor" style={{ '--jm-cols': widest + 2 } as CSSProperties}>
-      <pre className="jm-code" aria-hidden="true">
+    <div className="jr-editor" style={{ '--jr-cols': widest + 2 } as CSSProperties}>
+      <pre className="jr-code" aria-hidden="true">
         {marker && (
-          <div className={`jm-marker jm-marker--${marker.kind}`} style={{ '--jm-at': marker.line - 1 } as CSSProperties} />
+          <div className={`jr-marker jr-marker--${marker.kind}`} style={{ '--jr-at': marker.line - 1 } as CSSProperties} />
         )}
         {lines.map((text, i) => (
           <div key={i} className={lineClass(i + 1)}>
-            <span className="jm-line__no">{endsWithNewline && i === lines.length - 1 ? '' : i + 1}</span>
-            <span className="jm-line__text">{text || ' '}</span>
+            <span className="jr-line__no">{endsWithNewline && i === lines.length - 1 ? '' : i + 1}</span>
+            <span className="jr-line__text">{text || ' '}</span>
           </div>
         ))}
       </pre>
       <textarea
         ref={area}
-        className="jm-editor__input"
+        className="jr-editor__input"
         value={value}
         onChange={e => onChange(e.target.value)}
         onKeyDown={onKeyDown}

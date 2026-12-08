@@ -1,4 +1,4 @@
-// HTTP API for the Java Memory widget: POST a program, get back its trace.
+// HTTP API for the Java Runtime Explorer: POST a program, get back its trace.
 //
 //   POST /java-trace   body: {"source": "void main() { ... }"}
 //     200  the trace JSON (traces/FORMAT.md in the widget)

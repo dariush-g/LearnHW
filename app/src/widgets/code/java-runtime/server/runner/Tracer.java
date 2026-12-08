@@ -20,15 +20,23 @@ import java.util.*;
  * The classpath must contain both the compiled example (built with -g) and
  * JvmTraceRunner. At every executed source line in user code the tracer
  * records the user-visible stack frames and locals, the heap reachable from
- * them, and stdout so far. JDK collections are summarized at a macro level
- * (a list holds references to its elements); their internals are never
- * emitted.
+ * them and from user classes' static fields, and stdout so far. JDK
+ * collections are summarized at a macro level (a list holds references to
+ * its elements); their internals are never emitted.
+ *
+ * Garbage collection is the real JVM's: objects that nothing reaches any more
+ * are kept in the step as garbage until the JVM actually frees them, which the
+ * tracer learns from JDI (ObjectReference.isCollected) and the JVM's own GC
+ * log. The traced JVM always uses the Serial collector, so a trace looks the
+ * same on any machine.
  */
 public class Tracer {
     static final String[] EXCLUDES = {"java.*", "javax.*", "jdk.*", "sun.*", "com.sun.*", "JvmTraceRunner"};
     static final int MAX_STEPS = 2000;
     static final int MAX_OBJECTS = 300;
     static final int MAX_ELEMENTS = 100;
+    /** Unreachable objects drawn per step, newest first; older ones are only counted. */
+    static final int MAX_GARBAGE = 60;
     /** Printed output kept per trace; past this the rest is dropped (stdout repeats in every step). */
     static final int MAX_OUTPUT = 8_000;
 
@@ -37,7 +45,8 @@ public class Tracer {
             System.err.println("usage: Tracer <MainClass> <classpath> <source.java> <out.json|->");
             System.exit(2);
         }
-        String json = trace(args[0], args[1], Files.readString(Path.of(args[2])), 0, "");
+        // Same heap size as the trace server, so the GC log reads alike.
+        String json = trace(args[0], args[1], Files.readString(Path.of(args[2])), 0, "-Xmx128m");
         if (args[3].equals("-")) System.out.print(json);
         else Files.writeString(Path.of(args[3]), json);
     }
@@ -46,7 +55,7 @@ public class Tracer {
      * Trace one compiled program and return the trace JSON.
      *
      * @param timeLimitMs stop the program after this long (0: no limit); the steps so far are kept
-     * @param jvmOptions  extra options for the traced JVM, such as -Xmx128m
+     * @param jvmOptions  extra options for the traced JVM, such as -Xmx128m (not a GC choice: Serial is set here)
      */
     static String trace(String mainClass, String classpath, String source, long timeLimitMs, String jvmOptions) throws Exception {
         implicitClass = source.contains("void main(") && !source.matches("(?s).*\\bclass\\s+" + mainClass + "\\b.*")
@@ -74,6 +83,16 @@ public class Tracer {
     volatile String truncated;
     long timeLimitMs;
     String jvmOptions = "";
+    /** User classes as they load; their static fields are GC roots. */
+    final List<ReferenceType> userClasses = new ArrayList<>();
+    /** Every object seen so far that the JVM has not freed yet. */
+    final Map<Long, ObjectReference> tracked = new LinkedHashMap<>();
+    /** The traced JVM's GC log (-Xlog:gc), read as it grows. */
+    Path gcLog;
+    long gcLogRead;
+    /** Collections seen since the last recorded step, attached to the next one. */
+    final List<String> pendingGcLog = new ArrayList<>();
+    final List<Long> pendingCollected = new ArrayList<>();
 
     Tracer(String mainClass) {
         this.mainClass = mainClass;
@@ -86,6 +105,11 @@ public class Tracer {
         String methodKey;
         String framesJson;
         String heapJson;
+        String staticsJson;     // null if no user class has static fields
+        String garbageJson;     // null if nothing is unreachable
+        int garbageMore;        // unreachable objects not drawn
+        List<String> gcLog = new ArrayList<>();
+        List<Long> collected = new ArrayList<>();
         String stdout;
         String returnValueJson; // null unless event == "return"
         String exceptionJson;   // null unless event == "exception"
@@ -97,8 +121,16 @@ public class Tracer {
         LaunchingConnector conn = Bootstrap.virtualMachineManager().defaultConnector();
         Map<String, Connector.Argument> a = conn.defaultArguments();
         a.get("main").setValue("JvmTraceRunner " + mainClass);
-        a.get("options").setValue((jvmOptions.isBlank() ? "" : jvmOptions + " ") + "-cp " + classpath);
-        VirtualMachine vm = conn.launch(a);
+        gcLog = Files.createTempFile("gc", ".log");
+        String gc = "-XX:+UseSerialGC -Xlog:gc:file=" + gcLog + ":none";
+        a.get("options").setValue((jvmOptions.isBlank() ? "" : jvmOptions + " ") + gc + " -cp " + classpath);
+        VirtualMachine vm;
+        try {
+            vm = conn.launch(a);
+        } catch (Exception e) {
+            Files.deleteIfExists(gcLog);
+            throw e;
+        }
         process = vm.process();
 
         // A program that never reaches a new line (a long sleep, waiting for
@@ -121,6 +153,12 @@ public class Tracer {
         entry.setSuspendPolicy(EventRequest.SUSPEND_EVENT_THREAD);
         entry.enable();
 
+        // Remember user classes as they load, for their static fields.
+        ClassPrepareRequest prepare = erm.createClassPrepareRequest();
+        for (String ex : EXCLUDES) prepare.addClassExclusionFilter(ex);
+        prepare.setSuspendPolicy(EventRequest.SUSPEND_EVENT_THREAD);
+        prepare.enable();
+
         vm.resume();
         EventQueue q = vm.eventQueue();
         try {
@@ -130,6 +168,8 @@ public class Tracer {
                 for (Event e : set) {
                     if (e instanceof VMDeathEvent || e instanceof VMDisconnectEvent) {
                         break loop;
+                    } else if (e instanceof ClassPrepareEvent cp) {
+                        if (isUserType(cp.referenceType().name())) userClasses.add(cp.referenceType());
                     } else if (e instanceof MethodEntryEvent me) {
                         if (stepRequest == null && me.method().name().equals("main")) {
                             entry.disable();
@@ -159,6 +199,7 @@ public class Tracer {
         }
         watchdog.cancel();
         process.waitFor();
+        Files.deleteIfExists(gcLog);
         drain();
         if (!steps.isEmpty()) {
             steps.get(steps.size() - 1).stdout = stdout.toString(StandardCharsets.UTF_8);
@@ -250,6 +291,7 @@ public class Tracer {
             frames.append(frameJson(user.get(i), heap));
         }
         frames.append(']');
+        String statics = staticsJson(heap);
 
         StackFrame top = user.get(user.size() - 1);
         Step s = new Step();
@@ -265,21 +307,105 @@ public class Tracer {
         if (exception != null) {
             s.exceptionJson = "{\"type\":" + str(exception.referenceType().name()) + ",\"ref\":" + heap.encode(exception) + "}";
         }
-        s.heapJson = heap.drainToJson();
+        s.staticsJson = statics;
+
+        // Everything the roots reach is live; the rest of what we have seen is
+        // garbage until the JVM frees it.
+        heap.drain();
+        Set<Long> live = new HashSet<>(heap.done.keySet());
+        collectGarbage(live);
+        List<Long> unreachable = new ArrayList<>();
+        for (Long id : tracked.keySet()) if (!live.contains(id)) unreachable.add(id);
+        int from = Math.max(0, unreachable.size() - MAX_GARBAGE);
+        s.garbageMore = from;
+        for (Long id : unreachable.subList(from, unreachable.size())) heap.enqueue(tracked.get(id));
+        heap.drain();
+        for (Long id : heap.collected) {
+            tracked.remove(id);
+            pendingCollected.add(id);
+        }
+        tracked.putAll(heap.refs);
+        s.heapJson = heap.toJson(live::contains);
+        String garbage = heap.toJson(id -> !live.contains(id));
+        s.garbageJson = garbage.equals("{}") ? null : garbage;
+        s.gcLog.addAll(pendingGcLog);
+        s.collected.addAll(pendingCollected);
 
         // Returning from a call re-steps the caller's line; drop it when nothing changed.
         if (!steps.isEmpty() && sameState(steps.get(steps.size() - 1), s)) return;
+
+        pendingGcLog.clear();
+        pendingCollected.clear();
 
         // A void method's final step and its exit event land on the same
         // location; fold them into one "return" step.
         if ("return".equals(event) && !steps.isEmpty()) {
             Step prev = steps.get(steps.size() - 1);
             if (prev.line == s.line && prev.depth == s.depth && prev.methodKey.equals(s.methodKey)) {
+                s.gcLog.addAll(0, prev.gcLog);
+                s.collected.addAll(0, prev.collected);
                 steps.set(steps.size() - 1, s);
                 return;
             }
         }
         steps.add(s);
+    }
+
+    /**
+     * If the JVM has collected since the last look, note which of the
+     * objects seen so far it freed. Nothing is freed without a collection,
+     * and every collection is logged, so the (per-object) check only runs
+     * after a new log line.
+     */
+    void collectGarbage(Set<Long> live) {
+        List<String> lines = readGcLog();
+        if (lines.isEmpty()) return;
+        pendingGcLog.addAll(lines);
+        for (var it = tracked.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (!live.contains(e.getKey()) && e.getValue().isCollected()) {
+                it.remove();
+                pendingCollected.add(e.getKey());
+            }
+        }
+    }
+
+    /** New complete lines of the GC log, without the "Using Serial" banner. */
+    List<String> readGcLog() {
+        List<String> out = new ArrayList<>();
+        try {
+            byte[] all = Files.readAllBytes(gcLog);
+            int end = all.length;
+            while (end > gcLogRead && all[end - 1] != '\n') end--;
+            if (end <= gcLogRead) return out;
+            String text = new String(all, (int) gcLogRead, (int) (end - gcLogRead), StandardCharsets.UTF_8);
+            gcLogRead = end;
+            for (String line : text.split("\n")) {
+                if (line.startsWith("GC(")) out.add(line.strip());
+            }
+        } catch (IOException ignored) {
+            // no log: collections still show up as freed objects at the next one we can see
+        }
+        return out;
+    }
+
+    /** User classes' static fields, which keep what they point to alive. Null if there are none. */
+    String staticsJson(Heap heap) {
+        StringBuilder sb = new StringBuilder("[");
+        boolean first = true;
+        for (ReferenceType rt : userClasses) {
+            if (!rt.isInitialized()) continue;
+            for (Field fld : rt.fields()) {
+                if (!fld.isStatic() || fld.isSynthetic()) continue;
+                if (!first) sb.append(',');
+                first = false;
+                sb.append("{\"class\":").append(str(prettyClass(rt.name())));
+                sb.append(",\"name\":").append(str(fld.name()));
+                sb.append(",\"type\":").append(str(fieldType(fld)));
+                sb.append(',').append(heap.encodeField(rt.getValue(fld))).append('}');
+            }
+        }
+        return first ? null : sb.append(']').toString();
     }
 
     static boolean isOneLineConstructor(Method m) {
@@ -294,6 +420,8 @@ public class Tracer {
     static boolean sameState(Step a, Step b) {
         return a.event.equals(b.event) && b.event.equals("line") && a.line == b.line
                 && a.framesJson.equals(b.framesJson) && a.heapJson.equals(b.heapJson)
+                && Objects.equals(a.staticsJson, b.staticsJson) && Objects.equals(a.garbageJson, b.garbageJson)
+                && a.garbageMore == b.garbageMore && b.gcLog.isEmpty() && b.collected.isEmpty()
                 && a.stdout.equals(b.stdout);
     }
 
@@ -341,10 +469,18 @@ public class Tracer {
 
     // ---------------------------------------------------------------- heap
 
-    /** Collects objects reachable from the roots encoded during one snapshot. */
+    /** Collects objects reachable from the roots encoded during one snapshot (and, after, the garbage). */
     final class Heap {
         final Map<Long, ObjectReference> pending = new LinkedHashMap<>();
         final Map<Long, String> done = new LinkedHashMap<>();
+        final Map<Long, ObjectReference> refs = new LinkedHashMap<>();
+        /** Freed while being read: only possible for garbage, since the program's thread is paused. */
+        final List<Long> collected = new ArrayList<>();
+
+        /** Add an object to encode regardless of the object limit (garbage has its own). */
+        void enqueue(ObjectReference o) {
+            if (!done.containsKey(o.uniqueID())) pending.putIfAbsent(o.uniqueID(), o);
+        }
 
         /** Encodes a value as a JSON value: a primitive literal string, a ref id, or null. */
         String encode(Value v) {
@@ -364,17 +500,27 @@ public class Tracer {
             return "\"value\":" + encode(v);
         }
 
-        String drainToJson() {
+        void drain() {
             while (!pending.isEmpty()) {
                 var it = pending.entrySet().iterator();
                 var e = it.next();
                 it.remove();
                 done.put(e.getKey(), null); // reserve so cycles terminate
-                done.put(e.getKey(), objectJson(e.getValue()));
+                try {
+                    done.put(e.getKey(), objectJson(e.getValue()));
+                    refs.put(e.getKey(), e.getValue());
+                } catch (ObjectCollectedException gone) {
+                    done.remove(e.getKey());
+                    collected.add(e.getKey());
+                }
             }
+        }
+
+        String toJson(java.util.function.LongPredicate include) {
             StringBuilder sb = new StringBuilder("{");
             boolean first = true;
             for (var e : done.entrySet()) {
+                if (!include.test(e.getKey())) continue;
                 if (!first) sb.append(',');
                 first = false;
                 sb.append('"').append(e.getKey()).append("\":").append(e.getValue());
@@ -707,7 +853,16 @@ public class Tracer {
             if (s.exceptionJson != null) sb.append(",\"exception\":").append(s.exceptionJson);
             sb.append(",\"stdout\":").append(str(s.stdout));
             sb.append(",\"frames\":").append(s.framesJson);
+            if (s.staticsJson != null) sb.append(",\"statics\":").append(s.staticsJson);
             sb.append(",\"heap\":").append(s.heapJson);
+            if (s.garbageJson != null) sb.append(",\"garbage\":").append(s.garbageJson);
+            if (s.garbageMore > 0) sb.append(",\"garbageMore\":").append(s.garbageMore);
+            if (!s.gcLog.isEmpty() || !s.collected.isEmpty()) {
+                sb.append(",\"gc\":{\"collected\":").append(s.collected);
+                sb.append(",\"log\":[");
+                for (int j = 0; j < s.gcLog.size(); j++) sb.append(j > 0 ? "," : "").append(str(s.gcLog.get(j)));
+                sb.append("]}");
+            }
             sb.append('}');
         }
         sb.append("\n  ]\n}\n");
