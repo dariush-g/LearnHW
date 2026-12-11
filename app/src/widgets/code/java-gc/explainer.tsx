@@ -9,6 +9,11 @@ import type { ReactNode } from 'react'
  * text says (see the GC notes in traces/FORMAT.md): the string loop frees
  * every String but the "" literal, and the Integer program keeps 127
  * (cached) and frees both 128s. The cycle is the default example.
+ *
+ * The data-structures card follows HotSpot's Serial collector: mark bits in
+ * the object header, stack maps for roots, an explicit mark stack,
+ * forwarding pointers for compaction, and a card table (512-byte cards, set
+ * by a write barrier) for old-to-young references.
  * ============================================================ */
 
 interface Tryout {
@@ -16,6 +21,25 @@ interface Tryout {
   says: ReactNode
   code: string
 }
+
+/** Mark and sweep written with the structures the card describes. */
+const MARK_SWEEP = `// Mark: set the header bit of everything reachable
+Deque<Obj> work = new ArrayDeque<>(roots());   // the mark stack
+while (!work.isEmpty()) {
+    Obj o = work.pop();
+    if (o.header.marked) continue;             // seen already (cycles end here)
+    o.header.marked = true;
+    for (Obj child : o.references()) {
+        if (child != null && !child.header.marked) work.push(child);
+    }
+}
+
+// Sweep: walk the whole heap; unmarked space joins the free list
+for (Obj o : heap.allObjects()) {
+    if (o.header.marked) o.header.marked = false;   // clear for next time
+    else freeList.add(o.address(), o.size());
+}
+`
 
 const TRYOUTS: Tryout[] = [
   {
@@ -132,6 +156,64 @@ export function Explainer({ onTry }: { onTry: ((code: string) => void) | null })
             survives the collection for exactly that reason. This is how Java programs leak memory.
           </p>
         </Card>
+      </div>
+
+      <div className="panel jg-card jg-ds">
+        <h4 className="h5 jg-card__title">The data structures behind a collector</h4>
+        <p>
+          A garbage collector is an ordinary program running inside the JVM, built from a handful of data structures.
+          These are the ones HotSpot's Serial collector (the one used here) relies on.
+        </p>
+        <dl className="jg-ds__list">
+          <dt>Object header</dt>
+          <dd>
+            Every object starts with a hidden header word. The collector keeps its <b>mark bit</b> there, so marking an
+            object is just setting a bit. No separate "visited" set is needed, and the bits are cleared after the
+            collection.
+          </dd>
+          <dt>Root set</dt>
+          <dd>
+            The starting points. For each method that can be paused, the JVM records which stack slots hold references
+            (a <b>stack map</b>), so the collector can tell an arrow from an <code>int</code>. Static fields come from each
+            loaded class. The Roots column above is this set.
+          </dd>
+          <dt>Mark stack</dt>
+          <dd>
+            A worklist of objects already found but not yet looked inside. Marking pops one, marks it, and pushes
+            everything it points to. It is an explicit stack rather than recursion, because a long linked list would
+            overflow the call stack. In the usual picture, objects are <i>white</i> (not reached), <i>grey</i> (on the
+            stack) or <i>black</i> (done). When no grey ones are left, the white ones are garbage.
+          </dd>
+          <dt>Free list / bump pointer</dt>
+          <dd>
+            How space gets handed out again. A plain sweep links the freed chunks into a <b>free list</b> that{' '}
+            <code>new</code> searches for a big enough gap. A collector that compacts leaves all the free space in one
+            block, so <code>new</code> only has to bump a pointer forward. That is why allocation in Java is so fast.
+          </dd>
+          <dt>Forwarding pointer</dt>
+          <dd>
+            When objects move, during compaction or when survivors are copied out of the young generation, each one's
+            new address is written into its old header. Then every reference to it, in fields and on the stack, can be
+            updated to the new place.
+          </dd>
+          <dt>Card table</dt>
+          <dd>
+            The trick that makes young collections cheap. The old generation is split into 512-byte <b>cards</b>, with
+            one byte per card in a table. Whenever the program stores a reference into an object, a small piece of code
+            the JVM adds (a <b>write barrier</b>) marks that card dirty. A young collection then treats only the dirty
+            cards as extra roots, instead of scanning the whole old generation for arrows into the young one.
+          </dd>
+        </dl>
+        <p className="jg-ds__lead">Mark and sweep with the first four:</p>
+        <pre className="jg-try__code"><code>{MARK_SWEEP}</code></pre>
+        <p>
+          The real collectors add the others on top. The Serial full collection marks this way, then works out each
+          survivor's new address (forwarding pointers), fixes every reference, and slides the objects together. Its
+          young collection copies survivors into an empty space and uses that space itself as the worklist, scanning
+          the copies in order, with the card table supplying the arrows from old objects. The mark in the picture
+          spreads one arrow at a time to show how far each object is from a root. A real mark stack visits them in a
+          different order but marks the same objects.
+        </p>
       </div>
 
       <div className="panel jg-card jg-log">

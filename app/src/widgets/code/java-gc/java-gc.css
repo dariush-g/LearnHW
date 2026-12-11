@@ -280,6 +280,18 @@
 .jg-log__part--time { color: #e3b341; }
 .jg-log__parts dt { background: var(--fs-bg); }
 
+/* the data structures behind a collector */
+.jg-ds { margin-top: 1rem; }
+.jg-ds__list { display: grid; grid-template-columns: max-content 1fr; gap: .55rem 1rem; margin: .8rem 0 1rem; }
+.jg-ds__list dt { font-weight: 700; }
+.jg-ds__list dd { margin: 0; line-height: 1.55; }
+.jg-ds__lead { margin-bottom: .5rem !important; }
+.jg-ds .jg-try__code { margin-bottom: .8rem; }
+@media (max-width: 560px) {
+  .jg-ds__list { grid-template-columns: 1fr; gap: .2rem; }
+  .jg-ds__list dd { margin-bottom: .5rem; }
+}
+
 /* Try it */
 .jg-try { display: flex; flex-direction: column; gap: .6rem; }
 .jg-try .jg-card__title { margin-bottom: 0; }
