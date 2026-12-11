@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import basics from './traces/Basics.json'
 import garbageTrace from './traces/Garbage.json'
 import cycleTrace from './traces/Cycle.json'
 import {
@@ -24,12 +23,12 @@ import {
   type Trace,
 } from './model'
 
-const trace = checkTrace(basics)
+const trace = checkTrace(cycleTrace)
 
 describe('traces', () => {
   it('lists the Node cycle first, so the page opens on it', () => {
     expect(EXAMPLES[0]).toBe('Cycle')
-    expect(EXAMPLES).toEqual(['Cycle', 'Basics', 'Garbage'])
+    expect(EXAMPLES).toEqual(['Cycle', 'Garbage'])
   })
 
   it('every committed trace loads and passes the shape check', async () => {
@@ -43,58 +42,6 @@ describe('traces', () => {
     expect(() => checkTrace({})).toThrow()
     expect(() => checkTrace({ source: '', steps: [] })).toThrow()
     expect(() => checkTrace({ source: '', steps: [{ line: 'x' }] })).toThrow(/step 1/)
-  })
-})
-
-describe('Basics, the example from the plan', () => {
-  const lastLine = trace.steps.at(-1)!
-
-  it('fills the stack one variable at a time', () => {
-    const names = trace.steps.map(s => s.frames[0].locals.map(l => l.name).join(','))
-    expect(names.slice(0, 5)).toEqual(['', 'x', 'x,y', 'x,y,c', 'x,y,c,list'])
-  })
-
-  it('keeps primitives on the stack and the list on the heap', () => {
-    const locals = lastLine.frames[0].locals
-    expect(locals.find(l => l.name === 'x')).toMatchObject({ type: 'int', value: '10' })
-    expect(locals.find(l => l.name === 'c')).toMatchObject({ type: 'char', value: "'c'" })
-    const list = locals.find(l => l.name === 'list')!
-    expect(list.type).toBe('ArrayList<String>')
-    expect(lastLine.heap[String(list.ref)]).toMatchObject({ kind: 'list', type: 'ArrayList' })
-  })
-
-  it('shows the list holding references to its strings, nothing more', () => {
-    const [[, list], ...rest] = heapEntries(lastLine)
-    expect(list.kind).toBe('list')
-    if (list.kind !== 'list') return
-    const strings = list.elements.map(e => ('ref' in e && e.ref !== null ? lastLine.heap[String(e.ref)] : null))
-    expect(strings).toEqual([
-      { type: 'String', kind: 'string', value: 'hi' },
-      { type: 'String', kind: 'string', value: 'hello' },
-    ])
-    expect(rest).toHaveLength(2)
-  })
-
-  it('prints the right output by the end', () => {
-    expect(lastLine.stdout).toBe('114.0[hi, hello]')
-    expect(lastLine.event).toBe('return')
-  })
-
-  it('labels objects @1, @2, @3 in the order they appear', () => {
-    const labels = objectLabels(trace)
-    expect([...labels.values()]).toEqual(['@1', '@2', '@3'])
-  })
-
-  it('marks only the objects new at a step', () => {
-    const addHello = trace.steps.findIndex(s => heapEntries(s).length === 3)
-    expect(newObjects(trace, addHello).size).toBe(1)
-    expect(newObjects(trace, addHello + 1).size).toBe(0)
-    expect(newObjects(trace, 0).size).toBe(0)
-  })
-
-  it('knows the line that just ran', () => {
-    expect(previousLine(trace, 0)).toBeNull()
-    expect(previousLine(trace, 1)).toBe(2)
   })
 })
 
@@ -148,7 +95,7 @@ describe('readRunReply', () => {
       errors: [{ line: 2, column: 5, message: 'x' }],
     })
     expect(readRunReply({ error: 'busy' })).toEqual({ kind: 'error', message: 'busy' })
-    expect(readRunReply(basics).kind).toBe('trace')
+    expect(readRunReply(cycleTrace).kind).toBe('trace')
     expect(readRunReply({ source: 'x', steps: [] }).kind).toBe('error')
     expect(readRunReply(null).kind).toBe('error')
   })
@@ -207,6 +154,20 @@ describe('Cycle, the default example', () => {
     const [[idA, a], [idB, b]] = before
     expect(a.kind === 'object' && a.fields[0].ref).toBe(idB)
     expect(b.kind === 'object' && b.fields[0].ref).toBe(idA)
+  })
+
+  it('puts each new Node on the heap, labelled in order, and marks only the new one', () => {
+    const counts = t.steps.map(s => heapEntries(s).length)
+    expect(counts.slice(0, 3)).toEqual([0, 1, 2])
+    expect([...objectLabels(t).values()]).toEqual(['@1', '@2'])
+    expect(newObjects(t, 1).size).toBe(1)
+    expect(newObjects(t, 2).size).toBe(1)
+    expect(newObjects(t, 3).size).toBe(0)
+  })
+
+  it('knows the line that just ran', () => {
+    expect(previousLine(t, 0)).toBeNull()
+    expect(previousLine(t, 1)).toBe(t.steps[0].line)
   })
 
   it('frees the whole cycle at System.gc()', () => {

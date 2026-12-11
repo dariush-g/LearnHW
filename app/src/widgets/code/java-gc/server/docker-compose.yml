@@ -1,4 +1,4 @@
-# Java trace server for the Java Runtime Explorer. See README.md.
+# Java trace server for the Java Garbage Collector Visualizer. See README.md.
 #
 #   docker compose up -d --build                       # API on 127.0.0.1:8787, behind your own HTTPS proxy
 #   DOMAIN=trace.example.edu docker compose --profile https up -d --build   # or let Caddy do HTTPS

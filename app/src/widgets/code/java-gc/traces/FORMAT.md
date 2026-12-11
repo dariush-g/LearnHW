@@ -6,7 +6,7 @@ the site never needs a JDK.
 
 ```jsonc
 {
-  "example": "Basics",              // main class name (= file name)
+  "example": "Cycle",               // main class name (= file name)
   "source": "void main() {...}",    // full source text; line numbers are 1-based
   "stderr": "...",                  // optional, only if the program wrote any
   "uncaught": "java.lang.NullPointerException", // optional
@@ -44,7 +44,7 @@ A step is the state **just before** `line` executes, except for:
 ```jsonc
 {
   "method": "fact",
-  "class": "Basics",
+  "class": "Cycle",
   "line": 11,
   "this": 412,              // optional heap id (hidden for the implicit main class)
   "locals": [ { "name": "x", "type": "int", ...Value } ]

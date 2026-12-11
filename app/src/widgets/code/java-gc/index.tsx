@@ -20,15 +20,15 @@ import {
   type ObjectId,
   type Trace,
 } from './model'
-import './java-runtime.css'
+import './java-gc.css'
 
 /* ============================================================
- * Java Runtime Explorer
- * Step through a real Java program and watch memory fill up: each local
- * variable lands in its method's box on the stack, and every object lands
- * on the heap with arrows from whatever refers to it. When nothing refers
- * to an object any more it turns into garbage, and when the JVM's garbage
- * collector actually runs, the step after plays its mark and sweep.
+ * Java Garbage Collector Visualizer
+ * Step through a real Java program and watch what keeps each object
+ * alive. The roots (locals on the stack, static fields) sit in a slim
+ * column; the heap takes the rest. When no chain of arrows from a root
+ * reaches an object any more it turns into garbage, and when the JVM's
+ * garbage collector actually runs, the step after plays its mark and sweep.
  *
  * The steps were recorded from a real JVM (tracer/), so what is shown is
  * what Java actually did, simplified to the big picture: an ArrayList
@@ -47,7 +47,7 @@ import './java-runtime.css'
  * model.ts loads and fetches traces and works out labels and captions;
  * stage.tsx is the picture; editor.tsx is the code panel; explainer.tsx is
  * the reading under it, whose Try it programs load into the editor. The page chrome is shared with the explorer family (the
- * .fs-* rules in secondary.css); java-runtime.css has the rest.
+ * .fs-* rules in secondary.css); java-gc.css has the rest.
  * ============================================================ */
 
 type Speed = 'slow' | 'normal' | 'fast'
@@ -61,7 +61,7 @@ const SPEEDS: { id: Speed; label: string }[] = [
   { id: 'fast', label: 'Fast' },
 ]
 
-export default function JavaRuntimeExplorer() {
+export default function JavaGcExplorer() {
   const [example, setExample] = useState(EXAMPLES[0])
   /** The example as recorded, so Reset needs no server. */
   const [exampleTrace, setExampleTrace] = useState<Trace | null>(null)
@@ -83,7 +83,7 @@ export default function JavaRuntimeExplorer() {
 
   useEffect(() => {
     const prev = document.title
-    document.title = 'Java Runtime Explorer · Class Resources'
+    document.title = 'Java Garbage Collector Visualizer · Class Resources'
     return () => { document.title = prev }
   }, [])
 
@@ -239,28 +239,29 @@ export default function JavaRuntimeExplorer() {
       : null
 
   return (
-    <main className="page fs-page jr-page">
+    <main className="page fs-page jg-page">
       <div className="container container--wide">
 
         <section className="fs-hero">
-          <div className="eyebrow">Computer Science Explorer · Memory</div>
-          <h1 className="h2 fs-hero__title">Java Runtime Explorer</h1>
+          <div className="eyebrow">Computer Science Explorer · Garbage collection</div>
+          <h1 className="h2 fs-hero__title">Java Garbage Collector Visualizer</h1>
           <p className="lead fs-hero__lead">
-            Step through a real Java program one line at a time. Variables land on the stack; objects land on the heap,
-            and the stack holds arrows to them. An object nothing points to becomes garbage, and you see the JVM's
-            garbage collector mark what is still in use and sweep the rest away. Edit the code and press Run to trace your own.
+            Step through a real Java program and watch the JVM's garbage collector at work. Objects stay alive while a
+            chain of arrows leads to them from a root: a local variable or a static field. When none does, they become
+            garbage, and when the collector runs it marks what is still in use and sweeps the rest away. Edit the code
+            and press Run to trace your own.
           </p>
         </section>
 
         <WidgetShell
           className="fs-shell"
           controls={
-            <section className="fs-term jr-term" aria-label="Program" ref={program}>
+            <section className="fs-term jg-term" aria-label="Program" ref={program}>
               <div className="fs-term__bar">
                 <span className="fs-term__dots" aria-hidden="true"><i /><i /><i /></span>
                 <span className="fs-term__title">{edited ? 'Your code' : `${example}.java`}</span>
                 {EXAMPLES.length > 1 && (
-                  <select className="jr-pick" value={example} onChange={e => setExample(e.target.value)} aria-label="Example">
+                  <select className="jg-pick" value={example} onChange={e => setExample(e.target.value)} aria-label="Example">
                     {EXAMPLES.map(name => <option key={name} value={name}>{name}</option>)}
                   </select>
                 )}
@@ -277,10 +278,10 @@ export default function JavaRuntimeExplorer() {
                 errorLines={errorLines}
               />
 
-              <div className="jr-runbar">
+              <div className="jg-runbar">
                 <button
                   type="button"
-                  className="btn btn--sm jr-run"
+                  className="btn btn--sm jg-run"
                   onClick={run}
                   disabled={!TRACE_URL || running || !exampleTrace || !draft.trim()}
                   aria-keyshortcuts="Control+Enter Meta+Enter"
@@ -288,9 +289,9 @@ export default function JavaRuntimeExplorer() {
                   {running ? 'Running…' : 'Run'}
                 </button>
                 {edited && (
-                  <button type="button" className="btn btn--sm jr-reset" onClick={reset}>Reset</button>
+                  <button type="button" className="btn btn--sm jg-reset" onClick={reset}>Reset</button>
                 )}
-                <span className="jr-runbar__note" role="status">
+                <span className="jg-runbar__note" role="status">
                   {!TRACE_URL
                     ? 'Running your own code is not set up on this site yet.'
                     : running
@@ -302,37 +303,37 @@ export default function JavaRuntimeExplorer() {
               </div>
 
               {compileErrors && (
-                <div className="jr-diags" role="alert">
-                  <div className="jr-diags__title">Didn't compile</div>
+                <div className="jg-diags" role="alert">
+                  <div className="jg-diags__title">Didn't compile</div>
                   <ul>
                     {compileErrors.errors.map((e, i) => (
                       <li key={i}>
-                        <button type="button" className="jr-diag" onClick={() => editor.current?.goToLine(e.line, e.column)}>
-                          {e.line > 0 && <span className="jr-diag__line">Line {e.line}</span>}
-                          <span className="jr-diag__msg">{e.message}</span>
+                        <button type="button" className="jg-diag" onClick={() => editor.current?.goToLine(e.line, e.column)}>
+                          {e.line > 0 && <span className="jg-diag__line">Line {e.line}</span>}
+                          <span className="jg-diag__msg">{e.message}</span>
                         </button>
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
-              {runError && <div className="jr-diags jr-diags--plain" role="alert">{runError}</div>}
+              {runError && <div className="jg-diags jg-diags--plain" role="alert">{runError}</div>}
 
-              <div className="jr-out">
-                <div className="jr-out__title">Output</div>
-                <pre className="jr-out__text">
-                  {step?.stdout || <span className="jr-out__empty">Nothing printed yet.</span>}
-                  {trace?.stderr && index === last && <span className="jr-out__err">{trace.stderr}</span>}
-                  {stopped && index === last && <span className="jr-out__err">{stopped}</span>}
+              <div className="jg-out">
+                <div className="jg-out__title">Output</div>
+                <pre className="jg-out__text">
+                  {step?.stdout || <span className="jg-out__empty">Nothing printed yet.</span>}
+                  {trace?.stderr && index === last && <span className="jg-out__err">{trace.stderr}</span>}
+                  {stopped && index === last && <span className="jg-out__err">{stopped}</span>}
                 </pre>
               </div>
             </section>
           }
         >
           <div className="fs-main">
-            <figure className={`fs-stage jr-figure${stale ? ' jr-figure--stale' : ''}`}>
-              {stale && <div className="jr-stale">The code changed. Run it to see this program's memory.</div>}
-              {error && <p className="jr-error">Couldn't load this example: {error}</p>}
+            <figure className={`fs-stage jg-figure${stale ? ' jg-figure--stale' : ''}`}>
+              {stale && <div className="jg-stale">The code changed. Run it to see this program's memory.</div>}
+              {error && <p className="jg-error">Couldn't load this example: {error}</p>}
               {step && (
                 <Stage
                   step={step}
@@ -346,26 +347,26 @@ export default function JavaRuntimeExplorer() {
                   survivors={kept}
                 />
               )}
-              {!step && !error && <p className="jr-loading">Loading…</p>}
+              {!step && !error && <p className="jg-loading">Loading…</p>}
               <figcaption className="fs-caption" aria-live="polite">
                 <p className="fs-caption__say">{step ? caption(step, labels, gc) : ' '}</p>
               </figcaption>
               <ul className="fs-legend" aria-label="Color key">
-                <li><span className="jr-swatch jr-swatch--next" aria-hidden="true" />Line that runs next</li>
-                <li><span className="jr-swatch jr-swatch--ran" aria-hidden="true" />Line that just ran</li>
-                <li><span className="jr-swatch jr-swatch--new" aria-hidden="true" />New on the heap</li>
-                <li><span className="jr-swatch jr-swatch--changed" aria-hidden="true" />Value just changed</li>
-                <li><span className="jr-swatch jr-swatch--ref" aria-hidden="true" />Point at an arrow to find its object</li>
-                <li><span className="jr-swatch jr-swatch--garbage" aria-hidden="true" />Garbage: nothing points to it</li>
-                <li><span className="jr-swatch jr-swatch--marked" aria-hidden="true" />Marked in use by the collector</li>
+                <li><span className="jg-swatch jg-swatch--next" aria-hidden="true" />Line that runs next</li>
+                <li><span className="jg-swatch jg-swatch--ran" aria-hidden="true" />Line that just ran</li>
+                <li><span className="jg-swatch jg-swatch--new" aria-hidden="true" />New on the heap</li>
+                <li><span className="jg-swatch jg-swatch--changed" aria-hidden="true" />Value just changed</li>
+                <li><span className="jg-swatch jg-swatch--ref" aria-hidden="true" />Point at an arrow to find its object</li>
+                <li><span className="jg-swatch jg-swatch--garbage" aria-hidden="true" />Garbage: nothing points to it</li>
+                <li><span className="jg-swatch jg-swatch--marked" aria-hidden="true" />Marked in use by the collector</li>
               </ul>
             </figure>
 
-            <div className="panel fs-steps jr-steps">
-              <div className="jr-scrub">
+            <div className="panel fs-steps jg-steps">
+              <div className="jg-scrub">
                 <input
                   type="range"
-                  className="range jr-scrub__range"
+                  className="range jg-scrub__range"
                   min={0}
                   max={last}
                   value={index}
@@ -373,13 +374,13 @@ export default function JavaRuntimeExplorer() {
                   onChange={e => stepTo(Number(e.target.value))}
                   aria-label="Step"
                   aria-valuetext={trace ? `Step ${index + 1} of ${last + 1}` : 'Loading'}
-                  style={{ '--jr-pct': `${last ? (index / last) * 100 : 0}%` } as CSSProperties}
+                  style={{ '--jg-pct': `${last ? (index / last) * 100 : 0}%` } as CSSProperties}
                 />
                 {playing && index < last && (
                   <span
                     key={`${index}-${speed}`}
-                    className="jr-scrub__beat"
-                    style={{ '--jr-beat': `${beat}ms` } as CSSProperties}
+                    className="jg-scrub__beat"
+                    style={{ '--jg-beat': `${beat}ms` } as CSSProperties}
                     aria-hidden="true"
                   />
                 )}
@@ -390,8 +391,8 @@ export default function JavaRuntimeExplorer() {
               <button type="button" className="btn btn--outline btn--sm" onClick={() => stepTo(index + 1)} disabled={!canStep || index === last}>Next</button>
               <button type="button" className="btn btn--sm" onClick={togglePlay} disabled={!canStep} aria-keyshortcuts="Space">{playing ? 'Pause' : 'Play'}</button>
               <span className="fs-steps__spacer" />
-              <span className="fs-steps__label" id="jr-speed-label">Speed</span>
-              <div className="segment-group" role="group" aria-labelledby="jr-speed-label">
+              <span className="fs-steps__label" id="jg-speed-label">Speed</span>
+              <div className="segment-group" role="group" aria-labelledby="jg-speed-label">
                 {SPEEDS.map(option => (
                   <button
                     key={option.id}

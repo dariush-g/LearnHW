@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react'
 
 /* ============================================================
- * The reading under the Java Runtime Explorer: how Java's memory is laid
- * out and how its garbage collector decides what to free, in the words of
- * the picture above (frames, arrows, faded garbage, mark and sweep).
+ * The reading under the Java Garbage Collector Visualizer: how the JVM's
+ * garbage collector decides what to free, in the words of the picture
+ * above (roots, arrows, faded garbage, mark and sweep).
  *
  * The "Try it" programs were traced on a real JVM, and they do what their
  * text says (see the GC notes in traces/FORMAT.md): the string loop frees
- * every String but the "" literal, the Integer program keeps 127 (cached)
- * and frees both 128s, and the cycle is freed whole.
+ * every String but the "" literal, and the Integer program keeps 127
+ * (cached) and frees both 128s. The cycle is the default example.
  * ============================================================ */
 
 interface Tryout {
@@ -55,35 +55,12 @@ const TRYOUTS: Tryout[] = [
 }
 `,
   },
-  {
-    title: 'A cycle is still garbage',
-    says: (
-      <>
-        The two nodes point at each other, so each one always has an arrow coming in. That does not matter: once{' '}
-        <code>a</code> and <code>b</code> are null, no root reaches them, and the collector frees both.
-      </>
-    ),
-    code: `class Node {
-    Node next;
-}
-
-void main() {
-    Node a = new Node();
-    Node b = new Node();
-    a.next = b;
-    b.next = a;
-    a = null;
-    b = null;
-    System.gc();
-}
-`,
-  },
 ]
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <article className="panel jr-card">
-      <h4 className="h5 jr-card__title">{title}</h4>
+    <article className="panel jg-card">
+      <h4 className="h5 jg-card__title">{title}</h4>
       {children}
     </article>
   )
@@ -91,63 +68,25 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 
 export function Explainer({ onTry }: { onTry: ((code: string) => void) | null }) {
   return (
-    <section className="jr-learn" aria-labelledby="jr-learn-title">
+    <section className="jg-learn" aria-labelledby="jg-learn-title">
       <div className="eyebrow">How it works</div>
-      <h2 className="h3" id="jr-learn-title">What the picture is showing</h2>
+      <h2 className="h3" id="jg-learn-title">How Java's garbage collector works</h2>
 
-      <h3 className="h5 jr-learn__group">Where things live</h3>
-      <div className="jr-learn__grid">
-        <Card title="The stack">
-          <p>
-            Every method call gets a <b>frame</b>: a box holding its parameters and local variables. Calling a method
-            pushes a new frame on top; returning pops it off, and its variables are gone. A primitive
-            (<code>int</code>, <code>double</code>, <code>char</code>, <code>boolean</code>) sits right in its slot.
-          </p>
-          <p>
-            Each thread has its own stack. A recursion that never stops keeps pushing frames until there is no room:
-            that is a <code>StackOverflowError</code>.
-          </p>
-        </Card>
-        <Card title="The heap">
-          <p>
-            Everything made with <code>new</code> lives on the <b>heap</b>: objects, arrays, Strings, ArrayLists. The
-            heap is shared by the whole program, and an object on it outlives the method call that made it.
-          </p>
-          <p>
-            A field lives inside its object. So an <code>int</code> field is on the heap, even though an{' '}
-            <code>int</code> local is on the stack.
-          </p>
-        </Card>
-        <Card title="References">
-          <p>
-            A variable of a class type does not hold the object. It holds a <b>reference</b>, drawn as an arrow.{' '}
-            <code>a = b</code> copies the arrow, so both point at the same object, and <code>a == b</code> is true.
-          </p>
-          <p>
-            Passing an object to a method copies the arrow too. The method can change the object, but not which object
-            the caller's variable points at. <code>null</code> is an arrow to nothing.
-          </p>
-        </Card>
-        <Card title="Static fields">
-          <p>
-            A static field belongs to the class, not to any one object, and it lasts as long as the class does (in a
-            small program, until it ends). The picture puts them under the stack because, like local variables, they
-            are where chains of arrows start.
-          </p>
-        </Card>
-      </div>
-
-      <h3 className="h5 jr-learn__group">The garbage collector</h3>
-      <div className="jr-learn__grid">
+      <p className="jg-learn__intro">
+        Java has no <code>delete</code> or <code>free</code>. You make objects with <code>new</code>, and the JVM's
+        garbage collector works out on its own which ones the program can never use again.
+      </p>
+      <div className="jg-learn__grid">
         <Card title="Reachable or garbage">
           <p>
-            The collector starts from the <b>roots</b>: every local variable in every frame, and every static field. An
-            object is <b>reachable</b> if some chain of arrows leads to it from a root. Anything else is{' '}
+            The collector starts from the <b>roots</b>: every reference in a local variable of a running method, and
+            every static field (the Roots column above). An object is <b>reachable</b> if some chain of arrows leads to
+            it from a root. Anything else is{' '}
             <b>garbage</b>. The program has no way to use it again, so its memory can be reused.
           </p>
           <p>
             Above, garbage is faded with a dashed border. Objects that only point at each other are still garbage if no
-            root reaches them.
+            root reaches them: that is the default example, a cycle of two Nodes.
           </p>
         </Card>
         <Card title="Mark, then sweep">
@@ -195,56 +134,56 @@ export function Explainer({ onTry }: { onTry: ((code: string) => void) | null })
         </Card>
       </div>
 
-      <div className="panel jr-card jr-log">
-        <h4 className="h5 jr-card__title">Reading the GC log line</h4>
+      <div className="panel jg-card jg-log">
+        <h4 className="h5 jg-card__title">Reading the GC log line</h4>
         <p>The banner shows the JVM's own log line for each collection. Each part means:</p>
-        <code className="jr-log__line" aria-label="GC(0) Pause Full (System.gc()) 3M->1M(123M) 1.5ms">
-          <span className="jr-log__part jr-log__part--n">GC(0)</span>{' '}
-          <span className="jr-log__part jr-log__part--kind">Pause Full</span>{' '}
-          <span className="jr-log__part jr-log__part--cause">(System.gc())</span>{' '}
-          <span className="jr-log__part jr-log__part--size">3M-&gt;1M</span>
-          <span className="jr-log__part jr-log__part--heap">(123M)</span>{' '}
-          <span className="jr-log__part jr-log__part--time">1.5ms</span>
+        <code className="jg-log__line" aria-label="GC(0) Pause Full (System.gc()) 3M->1M(123M) 1.5ms">
+          <span className="jg-log__part jg-log__part--n">GC(0)</span>{' '}
+          <span className="jg-log__part jg-log__part--kind">Pause Full</span>{' '}
+          <span className="jg-log__part jg-log__part--cause">(System.gc())</span>{' '}
+          <span className="jg-log__part jg-log__part--size">3M-&gt;1M</span>
+          <span className="jg-log__part jg-log__part--heap">(123M)</span>{' '}
+          <span className="jg-log__part jg-log__part--time">1.5ms</span>
         </code>
-        <dl className="jr-log__parts">
-          <dt className="jr-log__part--n">GC(0)</dt>
+        <dl className="jg-log__parts">
+          <dt className="jg-log__part--n">GC(0)</dt>
           <dd>The first collection in this run of the program.</dd>
-          <dt className="jr-log__part--kind">Pause Full</dt>
+          <dt className="jg-log__part--kind">Pause Full</dt>
           <dd>The whole heap was collected. <i>Pause Young</i> means only the young generation.</dd>
-          <dt className="jr-log__part--cause">(System.gc())</dt>
+          <dt className="jg-log__part--cause">(System.gc())</dt>
           <dd>Why it ran. <i>Allocation Failure</i> means a new object did not fit.</dd>
-          <dt className="jr-log__part--size">3M-&gt;1M</dt>
+          <dt className="jg-log__part--size">3M-&gt;1M</dt>
           <dd>
             Heap in use before and after, in megabytes. It counts the JVM's own objects too, so it is far more than
             the few objects in the picture.
           </dd>
-          <dt className="jr-log__part--heap">(123M)</dt>
+          <dt className="jg-log__part--heap">(123M)</dt>
           <dd>How big the heap is right now. It can grow up to a set limit (here 128 MB).</dd>
-          <dt className="jr-log__part--time">1.5ms</dt>
+          <dt className="jg-log__part--time">1.5ms</dt>
           <dd>How long the program was paused.</dd>
         </dl>
       </div>
 
-      <h3 className="h5 jr-learn__group">Try it</h3>
-      <div className="jr-learn__grid">
+      <h3 className="h5 jg-learn__group">Try it</h3>
+      <div className="jg-learn__grid">
         {TRYOUTS.map(t => (
-          <article key={t.title} className="panel jr-card jr-try">
-            <h4 className="h6 jr-card__title">{t.title}</h4>
-            <pre className="jr-try__code"><code>{t.code}</code></pre>
+          <article key={t.title} className="panel jg-card jg-try">
+            <h4 className="h6 jg-card__title">{t.title}</h4>
+            <pre className="jg-try__code"><code>{t.code}</code></pre>
             <p>{t.says}</p>
             {onTry ? (
-              <button type="button" className="btn btn--sm jr-try__load" onClick={() => onTry(t.code)}>
+              <button type="button" className="btn btn--sm jg-try__load" onClick={() => onTry(t.code)}>
                 Load into the editor
               </button>
             ) : (
-              <p className="muted jr-try__off">Running your own code is not set up on this site yet.</p>
+              <p className="muted jg-try__off">Running your own code is not set up on this site yet.</p>
             )}
           </article>
         ))}
       </div>
 
-      <div className="panel jr-card jr-simplified">
-        <h4 className="h5 jr-card__title">What the picture simplifies</h4>
+      <div className="panel jg-card jg-simplified">
+        <h4 className="h5 jg-card__title">What the picture simplifies</h4>
         <ul>
           <li>
             Collections show only their elements. An ArrayList really keeps them in a hidden array, and a HashMap in

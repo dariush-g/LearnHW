@@ -22,7 +22,10 @@ import {
 type Holder = Value | Local | Field
 
 /* ============================================================
- * The picture for the Java Runtime Explorer: the stack on the left, the heap on the right.
+ * The picture for the Java Garbage Collector Visualizer: the roots in a slim
+ * column on the left (stack frames, then static fields), the heap on the right.
+ * Primitive locals are shown but dimmed: they hold no arrow, so they keep
+ * nothing alive.
  *
  * The stack shows one box per method call, newest on top. Each local is a
  * slot: a primitive's value sits right in the slot, while a reference
@@ -83,10 +86,10 @@ export function Stage({ step, labels, fresh, changed, stepIndex, hovered, onHove
 
   const chip = (id: ObjectId | null) =>
     id === null ? (
-      <span className="jr-null">null</span>
+      <span className="jg-null">null</span>
     ) : (
       <span
-        className={`jr-ref${hovered === id ? ' jr-ref--hot' : ''}`}
+        className={`jg-ref${hovered === id ? ' jg-ref--hot' : ''}`}
         onMouseEnter={() => onHover(id)}
         onMouseLeave={() => onHover(null)}
       >
@@ -97,10 +100,10 @@ export function Stage({ step, labels, fresh, changed, stepIndex, hovered, onHove
   // Wraps a value so it flashes if the last line changed it. The key
   // carries the step, so back-to-back changes each replay the flash.
   const flash = (path: string | undefined, shown: ReactNode) =>
-    path && changed.has(path) ? <span key={`changed-${stepIndex}`} className="jr-val--changed">{shown}</span> : shown
+    path && changed.has(path) ? <span key={`changed-${stepIndex}`} className="jg-val--changed">{shown}</span> : shown
 
   const show = (v: Holder, path?: string) =>
-    flash(path, isRef(v) ? chip(v.ref) : <span className="jr-prim">{v.value}</span>)
+    flash(path, isRef(v) ? chip(v.ref) : <span className="jg-prim">{v.value}</span>)
 
   type Shown = { id: ObjectId; obj: HeapObject; state: 'live' | 'garbage' | 'swept' }
   const objects: Shown[] = [
@@ -110,96 +113,101 @@ export function Stage({ step, labels, fresh, changed, stepIndex, hovered, onHove
   ].sort((a, b) => a.id - b.id)
   const statics = step.statics ?? []
   const sweepAt = gc ? gcSweepStart(gc) : 0
-  const rootClass = gc ? ' jr-root--mark' : ''
+  const rootClass = gc ? ' jg-root--mark' : ''
 
   return (
-    <div className="jr-stage" ref={root} style={gc ? { '--jr-sweep-at': `${sweepAt}ms`, '--jr-sweep': `${GC_SWEEP}ms` } as CSSProperties : undefined}>
-      <section className="jr-col jr-stack" aria-label="Stack">
-        <h2 className="jr-col__title">Stack</h2>
-        <div className="jr-frames">
+    <div className="jg-stage" ref={root} style={gc ? { '--jg-sweep-at': `${sweepAt}ms`, '--jg-sweep': `${GC_SWEEP}ms` } as CSSProperties : undefined}>
+      <section className="jg-col jg-roots" aria-label="Roots">
+        <h2 className="jg-col__title" title="Where every chain of arrows starts. Whatever a root can reach stays alive.">Roots</h2>
+        <h3 className="jg-col__sub">Stack</h3>
+        <div className="jg-frames">
           {step.frames.map((frame, i) => ({ frame, i })).reverse().map(({ frame, i }) => {
             const returning = i === top && step.event === 'return' ? step.returnValue : undefined
             return (
               <div
                 key={`${i}-${frame.method}`}
                 data-glide={`f${i}-${frame.method}`}
-                className={`jr-frame${i === top ? ' jr-frame--top' : ''}${rootClass}`}
+                className={`jg-frame${i === top ? ' jg-frame--top' : ''}${rootClass}`}
               >
-                <div className="jr-frame__head">
-                  <span className="jr-frame__name">{frame.method}()</span>
-                  <span className="jr-frame__line">line {frame.line}</span>
+                <div className="jg-frame__head">
+                  <span className="jg-frame__name">{frame.method}()</span>
+                  <span className="jg-frame__line">line {frame.line}</span>
                 </div>
                 {frame.this !== undefined && <Slot name="this">{show({ ref: frame.this }, `f${i}.this`)}</Slot>}
                 {frame.locals.map(local => (
-                  <Slot key={local.name} name={local.name} type={local.type}>{show(local, `f${i}.${local.name}`)}</Slot>
+                  <Slot key={local.name} name={local.name} type={local.type} className={isRef(local) ? undefined : 'jg-slot--prim'}>
+                    {show(local, `f${i}.${local.name}`)}
+                  </Slot>
                 ))}
                 {frame.locals.length === 0 && frame.this === undefined && (
-                  <div className="jr-empty">No variables yet</div>
+                  <div className="jg-empty">No variables yet</div>
                 )}
-                {returning && <Slot name="return" className="jr-slot--ret">{show(returning)}</Slot>}
+                {returning && <Slot name="return" className="jg-slot--ret">{show(returning)}</Slot>}
               </div>
             )
           })}
         </div>
         {statics.length > 0 && (
           <>
-            <h2 className="jr-col__title jr-col__title--sub">Static fields</h2>
-            <div data-glide="statics" className={`jr-frame jr-statics${rootClass}`}>
+            <h3 className="jg-col__sub">Static fields</h3>
+            <div data-glide="statics" className={`jg-frame jg-statics${rootClass}`}>
               {statics.map(f => (
-                <Slot key={staticPath(f)} name={`${f.class}.${f.name}`} type={f.type}>{show(f, staticPath(f))}</Slot>
+                <Slot key={staticPath(f)} name={`${f.class}.${f.name}`} type={f.type} className={isRef(f) ? undefined : 'jg-slot--prim'}>
+                  {show(f, staticPath(f))}
+                </Slot>
               ))}
             </div>
           </>
         )}
       </section>
 
-      <section className="jr-col jr-heap" aria-label="Heap">
-        <h2 className="jr-col__title">Heap</h2>
+      <section className="jg-col jg-heap" aria-label="Heap">
+        <h2 className="jg-col__title">Heap</h2>
         {gc && <GcBanner key={stepIndex} gc={gc} />}
-        <div className="jr-objects">
+        <div className="jg-objects">
           {objects.map(({ id, obj, state }) => {
             const depth = state === 'live' ? gc?.marked.get(id) : undefined
             const kept = state === 'garbage' && survivors.has(id)
-            let cls = `jr-obj jr-obj--${obj.kind}`
-            if (state !== 'live') cls += ` jr-obj--${state}`
-            if (fresh.has(id)) cls += ' jr-obj--new'
-            if (depth !== undefined) cls += ' jr-obj--marked'
-            if (hovered === id) cls += ' jr-obj--hot'
+            let cls = `jg-obj jg-obj--${obj.kind}`
+            if (state !== 'live') cls += ` jg-obj--${state}`
+            if (fresh.has(id)) cls += ' jg-obj--new'
+            if (depth !== undefined) cls += ' jg-obj--marked'
+            if (hovered === id) cls += ' jg-obj--hot'
             return (
               <div
                 key={id}
                 data-glide={`o${id}`}
                 className={cls}
-                style={depth !== undefined ? { '--jr-mark-at': `${GC_ROOTS + depth * GC_LEVEL}ms` } as CSSProperties : undefined}
+                style={depth !== undefined ? { '--jg-mark-at': `${GC_ROOTS + depth * GC_LEVEL}ms` } as CSSProperties : undefined}
                 onMouseEnter={() => onHover(id)}
                 onMouseLeave={() => onHover(null)}
               >
-                <div className="jr-obj__head">
-                  <span className="jr-obj__label">{label(id)}</span>
-                  <span className="jr-obj__type">{obj.type}</span>
+                <div className="jg-obj__head">
+                  <span className="jg-obj__label">{label(id)}</span>
+                  <span className="jg-obj__type">{obj.type}</span>
                   {state === 'garbage' && (kept ? (
                     <span
-                      className="jr-tag jr-tag--kept"
+                      className="jg-tag jg-tag--kept"
                       title="The collector ran and kept this. Nothing in your code reaches it, but the JVM does: string literals stay in the string pool, small Integers in a cache."
                     >
                       kept by JVM
                     </span>
                   ) : (
-                    <span className="jr-tag" title="Nothing on the stack or in a static field reaches this any more. The JVM frees it when the garbage collector next runs.">
+                    <span className="jg-tag" title="Nothing on the stack or in a static field reaches this any more. The JVM frees it when the garbage collector next runs.">
                       garbage
                     </span>
                   ))}
-                  {state === 'swept' && <span className="jr-tag jr-tag--freed">freed</span>}
-                  {depth !== undefined && <span className="jr-tag jr-tag--marked" aria-label="marked as in use">✓</span>}
+                  {state === 'swept' && <span className="jg-tag jg-tag--freed">freed</span>}
+                  {depth !== undefined && <span className="jg-tag jg-tag--marked" aria-label="marked as in use">✓</span>}
                 </div>
                 <ObjectBody obj={obj} path={`o${id}`} show={show} flash={flash} />
               </div>
             )
           })}
-          {objects.length === 0 && <div className="jr-empty">Nothing on the heap yet</div>}
+          {objects.length === 0 && <div className="jg-empty">Nothing on the heap yet</div>}
         </div>
         {!!step.garbageMore && (
-          <div className="jr-empty jr-more">+ {step.garbageMore} older unreachable {step.garbageMore === 1 ? 'object' : 'objects'} not drawn</div>
+          <div className="jg-empty jg-more">+ {step.garbageMore} older unreachable {step.garbageMore === 1 ? 'object' : 'objects'} not drawn</div>
         )}
       </section>
     </div>
@@ -214,21 +222,21 @@ function GcBanner({ gc }: { gc: GcView }) {
   const size = first ? bytes(gc.log.at(-1)!.size) : null
   const pct = (n: number | null) => (n !== null && size ? `${Math.min(100, (n / size) * 100)}%` : '0%')
   return (
-    <div className="jr-gc" role="note" aria-label="Garbage collection">
-      <div className="jr-gc__head">
-        <span className="jr-gc__title">Garbage collector{first?.kind ? ` · ${first.kind === 'Full' ? 'full' : 'young'} collection` : ''}</span>
-        <span className="jr-gc__phase jr-gc__phase--mark">1 · Mark</span>
-        <span className="jr-gc__phase jr-gc__phase--sweep">2 · Sweep</span>
+    <div className="jg-gc" role="note" aria-label="Garbage collection">
+      <div className="jg-gc__head">
+        <span className="jg-gc__title">Garbage collector{first?.kind ? ` · ${first.kind === 'Full' ? 'full' : 'young'} collection` : ''}</span>
+        <span className="jg-gc__phase jg-gc__phase--mark">1 · Mark</span>
+        <span className="jg-gc__phase jg-gc__phase--sweep">2 · Sweep</span>
       </div>
       {before !== null && after !== null && size !== null && (
-        <div className="jr-gc__gauge" style={{ '--jr-before': pct(before), '--jr-after': pct(after) } as CSSProperties}>
-          <span className="jr-gc__fill" />
-          <span className="jr-gc__nums">
+        <div className="jg-gc__gauge" style={{ '--jg-before': pct(before), '--jg-after': pct(after) } as CSSProperties}>
+          <span className="jg-gc__fill" />
+          <span className="jg-gc__nums">
             heap in use {first!.before} → {gc.log.at(-1)!.after} of {gc.log.at(-1)!.size}
           </span>
         </div>
       )}
-      {gc.log.map((line, i) => <code key={i} className="jr-gc__log">{line.text}</code>)}
+      {gc.log.map((line, i) => <code key={i} className="jg-gc__log">{line.text}</code>)}
     </div>
   )
 }
@@ -242,9 +250,9 @@ function bytes(text: string | null): number | null {
 
 function Slot({ name, type, className, children }: { name: string; type?: string; className?: string; children: ReactNode }) {
   return (
-    <div className={`jr-slot${className ? ` ${className}` : ''}`}>
-      <span className="jr-slot__name">{name}</span>
-      <span className="jr-slot__type">{type}</span>
+    <div className={`jg-slot${className ? ` ${className}` : ''}`}>
+      <span className="jg-slot__name">{name}</span>
+      <span className="jg-slot__type">{type}</span>
       {children}
     </div>
   )
@@ -259,8 +267,8 @@ function ObjectBody({ obj, path, show, flash }: {
   switch (obj.kind) {
     case 'string':
       return (
-        <div className="jr-str">
-          {flash(path, `"${obj.value}"`)}{obj.mutable && <span className="jr-badge">can change</span>}
+        <div className="jg-str">
+          {flash(path, `"${obj.value}"`)}{obj.mutable && <span className="jg-badge">can change</span>}
         </div>
       )
     case 'boxed':
@@ -272,14 +280,14 @@ function ObjectBody({ obj, path, show, flash }: {
       return (
         <>
           {obj.elements.map((e, i) => (
-            <div key={i} className="jr-slot">
-              <span className="jr-slot__idx">{obj.kind === 'set' ? '•' : `[${i}]`}</span>
+            <div key={i} className="jg-slot">
+              <span className="jg-slot__idx">{obj.kind === 'set' ? '•' : `[${i}]`}</span>
               <span />
               {show(e, `${path}[${i}]`)}
             </div>
           ))}
-          {obj.elements.length === 0 && <div className="jr-empty">empty</div>}
-          {more > 0 && <div className="jr-empty">… {more} more</div>}
+          {obj.elements.length === 0 && <div className="jg-empty">empty</div>}
+          {more > 0 && <div className="jg-empty">… {more} more</div>}
         </>
       )
     }
@@ -287,13 +295,13 @@ function ObjectBody({ obj, path, show, flash }: {
       return (
         <>
           {obj.entries.map((e, i) => (
-            <div key={i} className="jr-slot">
+            <div key={i} className="jg-slot">
               {show(e.key)}
-              <span className="jr-slot__idx">⇒</span>
+              <span className="jg-slot__idx">⇒</span>
               {show(e.value, `${path}{${i}}`)}
             </div>
           ))}
-          {obj.entries.length === 0 && <div className="jr-empty">empty</div>}
+          {obj.entries.length === 0 && <div className="jg-empty">empty</div>}
         </>
       )
     case 'object':
@@ -305,7 +313,7 @@ function ObjectBody({ obj, path, show, flash }: {
         </>
       )
     case 'opaque':
-      return <div className="jr-empty">insides hidden</div>
+      return <div className="jg-empty">insides hidden</div>
   }
 }
 

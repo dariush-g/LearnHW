@@ -53,7 +53,7 @@ fi
 unit="$here/.build/java-trace.service"
 cat > "$unit" <<UNIT
 [Unit]
-Description=Java trace server for the Java Runtime Explorer
+Description=Java trace server for the Java Garbage Collector Visualizer
 
 [Service]
 WorkingDirectory=$here

@@ -748,7 +748,7 @@ public class Tracer {
 
     /**
      * java.util.ArrayList -> ArrayList, Outer$Inner -> Outer.Inner. Types nested
-     * in the example's implicit class drop that prefix (Basics$Node -> Node).
+     * in the example's implicit class drop that prefix (Cycle$Node -> Node).
      */
     static String prettyClass(String name) {
         String simple = name.substring(name.lastIndexOf('.') + 1);

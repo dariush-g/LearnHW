@@ -1,6 +1,6 @@
 # Java trace server
 
-Backend for the Java Runtime Explorer (the folder above this one).
+Backend for the Java Garbage Collector Visualizer (the folder above this one).
 When a student edits the code and presses **Run**, the page sends the program
 here. The server compiles it, runs it on a real JVM under the JDI tracer,
 and sends back the step-by-step memory trace the widget draws, including
@@ -33,7 +33,7 @@ This needs Linux with `bwrap` (bubblewrap), a systemd user session and Node 18 o
 Stock Ubuntu has all three.
 
 ```sh
-cd app/src/widgets/code/java-runtime/server
+cd app/src/widgets/code/java-gc/server
 ./setup.sh     # downloads JDK 25 into .jdk/, builds the runner, starts the java-trace user service
 ./test.sh      # health, a trace, compile errors, the sandbox, the time limit
 ```
@@ -84,8 +84,8 @@ For a server with Docker and the compose plugin.
 ```sh
 # only this folder is needed; a sparse clone skips the rest of the site
 git clone --filter=blob:none --sparse <this repo> classresources
-cd classresources && git sparse-checkout set app/src/widgets/code/java-runtime/server
-cd app/src/widgets/code/java-runtime/server
+cd classresources && git sparse-checkout set app/src/widgets/code/java-gc/server
+cd app/src/widgets/code/java-gc/server
 docker compose up -d --build
 curl -s localhost:8787/health          # ok
 ```
@@ -164,7 +164,7 @@ No Docker needed. The `local` runner runs Java directly **with no sandbox**,
 so use it only on your own machine:
 
 ```sh
-cd app/src/widgets/code/java-runtime/server
+cd app/src/widgets/code/java-gc/server
 javac -d /tmp/jt runner/*.java
 RUNNER=local RUNNER_CLASSPATH=/tmp/jt node api/server.mjs
 ```

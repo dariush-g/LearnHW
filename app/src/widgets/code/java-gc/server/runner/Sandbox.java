@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * One run for the Java Runtime Explorer: read a program from stdin, compile
+ * One run for the Java Garbage Collector Visualizer: read a program from stdin, compile
  * it, trace it, and print one JSON object to stdout.
  *
  *   success:        the trace (see the widget's traces/FORMAT.md)

@@ -6,7 +6,7 @@
 # Requires JDK 25+ (examples use compact source files with `void main()`).
 #
 #   ./gen-traces.sh                 # every example
-#   ./gen-traces.sh Basics          # just one
+#   ./gen-traces.sh Cycle           # just one
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 traces="$here/../traces"

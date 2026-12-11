@@ -1,5 +1,5 @@
 /* ============================================================
- * Java Runtime Explorer: the trace model.
+ * Java Garbage Collector Visualizer: the trace model.
  *
  * A trace is a recording of a real JVM running one example, one step per
  * line of source (see traces/FORMAT.md; tracer/ makes them). This file
